@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Everything that can be checked without a device. Each step is independent, so they run at the same time.
+# Everything that can be checked without a device. Each step is independent, so as many run at once as there are processors.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/susuki-test.XXXXXX")"; trap 'rm -rf -- "$tmp"' EXIT
 failed=0
-step() { local name="$1"; shift; ( if "$@" > "$tmp/$name.log" 2>&1; then echo "PASS  $name"; else echo "FAIL  $name"; grep -E "FAIL|rror" "$tmp/$name.log" | head -8 | sed 's/^/      /'; touch "$tmp/failed"; fi ) & }
+most="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)"
+step() { local name="$1"; shift; while (( $(jobs -rp | wc -l) >= most )); do sleep 0.05; done; ( if "$@" > "$tmp/$name.log" 2>&1; then echo "PASS  $name"; else echo "FAIL  $name"; grep -E "FAIL|rror" "$tmp/$name.log" | head -8 | sed 's/^/      /'; touch "$tmp/failed"; fi ) & }
 
 engine() {
     "${CC:-cc}" -std=gnu11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iengine/include -Iengine/src -Ibuild/template tests/test_engine.c engine/src/*.c -lm -o "$tmp/engine"
@@ -22,6 +23,11 @@ packs_bad() {         # the packer refuses what would only show on the device
     ! node tools/pack.js "$g" --out "$tmp/x" || return 1
     cp games/template/game.c "$g/"; echo '?' >> "$g/meadow.txt"; ! node tools/pack.js "$g" --out "$tmp/x" || return 1
 }
+borrows_art() {       # a game can use what another one has drawn, and the catalogue names it
+    local g="$tmp/borrow/x"; mkdir -p "$tmp/borrow"; cp -R games/template "$g"
+    sed -i.bak 's/"id": "lantern", "size": 2/"id": "lamp-post-hd"/' "$g/art.json"; grep -q lamp-post-hd "$g/art.json"
+    node tools/pack.js "$g" --out "$tmp/borrowed" && ./susuki art lamp | grep -q lamp-post-hd
+}
 new_game() {          # ./susuki new, in a copy of the repository
     mkdir "$tmp/copy"; cp -R susuki engine port tools fonts assets "$tmp/copy/"; mkdir "$tmp/copy/games"; cp -R games/template "$tmp/copy/games/"
     (cd "$tmp/copy" && ./susuki new moon-garden && ./susuki bench moon-garden && grep -q '"moongarden"' games/moon-garden/game.c && ! ./susuki new moon-garden && ! ./susuki new ../x)
@@ -34,15 +40,12 @@ step engine engine
 step replay replay night-post
 step packer-refuses-bad-input packs_bad
 step new-game new_game
+step borrows-art borrows_art
 for g in $(ls games); do step "$g-same-twice" same_twice "$g"; for s in 1 2 3; do step "$g-seed-$s" "build/$g/play" "build/$g/pack.bin" --bench --seed "$s"; done; done
-for s in 1 2; do step "night-post-scene-$s" build/night-post/play build/night-post/pack.bin --bench --scene "$s"; done
-step night-post-tilt build/night-post/play build/night-post/pack.bin --bench --scene 4 --motion
-step night-post-motion-keys build/night-post/play build/night-post/pack.bin --bench --scene 6 --motion
-step night-post-title-tilt build/night-post/play build/night-post/pack.bin --bench --scene 7 --motion
-step night-post-settings build/night-post/play build/night-post/pack.bin --bench --scene 8
-step night-post-settings-motion build/night-post/play build/night-post/pack.bin --bench --scene 8 --motion
-step night-post-no-sensor build/night-post/play build/night-post/pack.bin --bench --scene 4
-step night-post-sensor-fails build/night-post/play build/night-post/pack.bin --bench --scene 5 --motion
+for g in $(ls games); do        # the scenes a game names itself: games/NAME/tests.txt
+    [[ -f "games/$g/tests.txt" ]] || continue
+    while read -r name options; do [[ -z "$name" || "$name" == \#* ]] || step "$g-$name" "build/$g/play" "build/$g/pack.bin" --bench $options; done < "games/$g/tests.txt"
+done
 wait
 [[ ! -e "$tmp/failed" ]] || failed=1
 (( failed )) && echo "Tests: FAIL" || echo "Tests: PASS"

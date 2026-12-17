@@ -4,7 +4,7 @@
 // Screen axes: x right, y toward the viewer, z up. The camera looks down at `tilt` degrees: the ground is squashed by
 // sin(tilt) and a px of height is cos(tilt) px on the screen. The sun stays at the upper left whichever way things turn.
 "use strict";
-const path = require("path");
+const fs = require("fs"), path = require("path");
 const { readPng } = require("./png.js");
 
 const SUN = [-0.56, -0.28, 0.78], TILT = 40;
@@ -99,4 +99,12 @@ function cast(m, turn, put) {
   }
 }
 
-module.exports = { load, surface, bake, cast, lit, scale, rgb, join, brightness, SUN, TILT };
+// Where objects are looked for, in this order: the game's own assets/, the shared ones, then those of the other games.
+function artDirs(root, game) {
+  const all = path.join(root, "games"), own = game && path.resolve(game);
+  const others = fs.existsSync(all) ? fs.readdirSync(all).sort().map(n => path.join(all, n)).filter(d => d !== own) : [];
+  return [...(own ? [own] : []), root, ...others].map(d => path.join(d, "assets")).filter(d => fs.existsSync(path.join(d, "objects.json")))
+    .map(dir => ({ dir, json: JSON.parse(fs.readFileSync(path.join(dir, "objects.json"), "utf8")) }));
+}
+
+module.exports = { artDirs, load, surface, bake, cast, lit, scale, rgb, join, brightness, SUN, TILT };

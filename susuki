@@ -8,6 +8,7 @@ help() {
 ./susuki new NAME                 copy games/template to games/NAME
 ./susuki run NAME                 play in a window (macOS). Keys: up, down, Return; T tilts with the mouse
 ./susuki bench NAME [options]     no window: the stand-in player plays, PASS or FAIL. --help lists the options
+./susuki art [WORD]               list the ready-made objects a game can use
 ./susuki sheet NAME               draw every object at eight headings into build/NAME/sheet.png
 ./susuki test                     the engine's tests, and every game's bench
 ./susuki firmware NAME            build build/NAME/FoloToy-AI-Passport-full.bin with ESP-IDF 5.5.3
@@ -19,7 +20,7 @@ need_game() { [[ -f "games/${1:-}/art.json" ]] || { echo "No game \"${1:-}\". Th
 host() {            # host NAME: builds build/NAME/play when something it needs is newer
     local name="$1" out="build/$1" window=()
     mkdir -p "$out"
-    if [[ ! -f "$out/pack.bin" || -n "$(find "games/$name" engine/src assets/objects.json tools/pack.js tools/stack.js tools/land.js fonts -newer "$out/pack.bin" -type f -print -quit)" ]]; then node tools/pack.js "games/$name" --out "$out"; fi
+    if [[ ! -f "$out/pack.bin" || -n "$(find "games/$name" engine/src assets/objects.json tools/pack.js tools/stack.js tools/land.js fonts -newer "$out/pack.bin" -type f -print -quit)" || -n "$(find games -path "*/assets/*" -newer "$out/pack.bin" -type f -print -quit)" ]]; then node tools/pack.js "games/$name" --out "$out"; fi
     if [[ ! -x "$out/play" || -n "$(find "games/$name" engine port/host "$out/pack.h" susuki -newer "$out/play" -type f -print -quit)" ]]; then
         [[ "$(uname)" == Darwin ]] && window=(-DSU_WINDOW -fobjc-arc port/host/window_mac.m -framework Cocoa -framework AudioToolbox)
         "${CC:-cc}" -std=gnu11 -O2 -g -Wall -Wextra -Werror ${SU_CFLAGS:-} -Iengine/include -Iengine/src -Iport/host -I"$out" "games/$name"/*.c engine/src/*.c port/host/host.c ${window[@]+"${window[@]}"} -o "$out/play"
@@ -47,6 +48,7 @@ case "$cmd" in
     run) need_game "${1:-}"; host "$1"; mkdir -p "build/$1/saves"; exec "build/$1/play" "build/$1/pack.bin" --window --save "build/$1/saves" "${@:2}" ;;
     bench) need_game "${1:-}"; host "$1"; mkdir -p out; exec "build/$1/play" "build/$1/pack.bin" --bench "${@:2}" ;;
     sheet) need_game "${1:-}"; node tools/pack.js "games/$1" --out "build/$1" --sheet ;;
+    art) exec node tools/catalog.js "${1:-}" ;;
     test) exec tests/run.sh ;;
     firmware) need_game "${1:-}"; host "$1"; idf; exec tools/firmware.sh "$1" ;;
     perf) need_game "${1:-}"; host "$1"; idf; exec tools/perf.sh "$1" ;;

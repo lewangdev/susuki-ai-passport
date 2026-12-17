@@ -1,6 +1,7 @@
 /build
 /out
-/.claude
+/.claude/*
+!/.claude/skills
 .DS_Store
 port/passport/managed_components
 port/passport/sdkconfig

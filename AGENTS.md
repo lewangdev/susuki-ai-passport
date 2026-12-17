@@ -13,6 +13,7 @@ Run from the repository root. The desktop needs a C compiler and Node; firmware 
 ./susuki new NAME                          # copy games/template to games/NAME
 ./susuki bench NAME                        # the stand-in player plays: PASS or FAIL lines, exit code 1 on a FAIL
 ./susuki bench NAME --scene N --seed N     # another scene or another run of luck
+./susuki art [WORD]                        # every ready-made object a game can use, also those of other games
 ./susuki test                              # the engine's tests with sanitizers, and every game's bench
 ./susuki firmware NAME                     # build/NAME/FoloToy-AI-Passport-full.bin
 ./susuki perf NAME                         # what a picture costs, in an emulated ESP32-C3. Run nothing else meanwhile
@@ -21,6 +22,12 @@ Run from the repository root. The desktop needs a C compiler and Node; firmware 
 
 `SU_DEMO=1 ./susuki firmware NAME` builds one that plays itself, in `build/NAME/demo/`: it shows on the serial port what
 real pictures cost. `./susuki flash NAME PORT` replaces what is on a device. Ask first, every time.
+
+## When somebody asks for a game in a sentence
+
+"I want a racing game", "做一个 RPG": read `.agents/skills/make-game/SKILL.md` and follow it. It asks a few questions, one at
+a time, and then makes the whole game without further ones. Do not start coding before that, and do not send the person
+to the tutorial.
 
 ## See, hear and test a change
 
@@ -42,11 +49,13 @@ picture: a change that compiles can still look wrong.
 
 | Path | What |
 | --- | --- |
+| `.agents/skills/make-game/` | From one sentence to a finished game: the questions, the steps, what each kind of game needs |
 | `docs/tutorial.md` | From a new game to the device, step by step |
 | `engine/include/susuki.h` | The whole API, with comments. Read this first |
 | `engine/src/` | The engine. No ESP-IDF, no floating point, no allocation. It knows no game |
 | `games/template/` | The smallest whole game, about 70 lines: start here |
 | `games/night-post/` | A finished game: title, settings, saves, traffic, sound, tilt |
+| `games/maple-lantern/` | A finished small RPG: people who talk, fights, a boss, finding the way. Made from one sentence |
 | `games/NAME/art.json`, `*.txt` | What a game is made of, and its levels. `docs/art.md` |
 | `port/host/` | Desktop: `--bench`, pictures, video, the macOS window |
 | `port/passport/` | Device: ESP-IDF project and the board support package. `docs/device.md` |
@@ -70,7 +79,7 @@ before, and what a device really measured. The emulator's count does not predict
 - Use `fx` and `su_ang`, never `float`: on this chip every float operation is a function call.
 - Time things in ticks, never in pictures.
 - The picture is 240 x 320. The camera looks down at 40 degrees and never turns: things turn under it. One world unit is
-  2 px. The UI has its own grid of 120 x 160: ten Chinese characters a line. Keep text 8 px from the edge.
+  2 px. The UI has its own grid of 120 x 160: ten Chinese characters a line at most, eight in a window or a strip. Keep text 8 px from the edge.
 - Only letters found in the game's `.c` and `.h` files are packed. Text made another way needs its letters in the code.
 - Set `su_cam` in `tick`, never in `draw`: the device draws the ground of the next picture while the last one is sent.
 - What moves must be `"live": true` in `art.json`. `su_draw` lays it on the slope; `su_draw_pose` takes any pitch, roll and

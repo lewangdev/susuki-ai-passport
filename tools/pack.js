@@ -216,8 +216,7 @@ function main() {
   const out = args.includes("--out") ? args[args.indexOf("--out") + 1] : path.join(ROOT, "build", path.basename(game));
   const art = JSON.parse(fs.readFileSync(path.join(game, "art.json"), "utf8"));
   const tilt = (art.tilt || S.TILT) * Math.PI / 180, squash = Math.sin(tilt), rise = Math.cos(tilt);
-  const dirs = [{ dir: path.join(ROOT, "assets"), json: JSON.parse(fs.readFileSync(path.join(ROOT, "assets/objects.json"), "utf8")) }];
-  if (fs.existsSync(path.join(game, "assets/objects.json"))) dirs.unshift({ dir: path.join(game, "assets"), json: JSON.parse(fs.readFileSync(path.join(game, "assets/objects.json"), "utf8")) });
+  const dirs = S.artDirs(ROOT, game);
 
   // Ramps are 16 tones in a row, from shade to light: the engine moves grass up and down them.
   const ramps = {}, pinned = [];
