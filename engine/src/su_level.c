@@ -7,7 +7,7 @@ static uint32_t hidden[4096 / 32];
 
 bool su_pack_open(const void *data, size_t size) {
     const su_pack *h = data;
-    if (!data || ((uintptr_t)data & 3) || size < sizeof *h || memcmp(h->magic, "SUPK", 4) || h->version != 2 || h->size > size) return false;
+    if (!data || ((uintptr_t)data & 3) || size < sizeof *h || memcmp(h->magic, "SUPK", 4) || h->version != 3 || h->size > size) return false;
     const uint8_t *b = data;
     su_p = (struct su_open){ .base = b, .head = h, .palette = (const uint16_t *)(b + h->at_palette), .dim = b + h->at_dim, .remap = b + h->at_remap, .ways = (const int8_t *)(b + h->at_ways), .skins = (const su_skin *)(b + h->at_skins),
         .defs = (const su_def *)(b + h->at_defs), .pics = (const su_pic *)(b + h->at_pics), .letters = (const su_letter *)(b + h->at_letters) };
@@ -21,7 +21,7 @@ void su_level_open(int level) {
     const su_level_head *l = (const su_level_head *)(b + su_p.head->at_levels) + level;
     su_p.w = l->w; su_p.h = l->h; su_p.nthings = l->things; su_p.nmarks = l->marks;
     su_p.vw = l->vw; su_p.vh = l->vh; su_p.top = l->top;
-    su_p.map = b + l->map; su_p.low = b + l->low; su_p.mat = b + l->mat; su_p.heights = b + l->heights; su_p.thing_pics = (const uint16_t *)(b + l->pic);
+    su_p.left = (int)l->left; su_p.map = b + l->map - su_p.left; su_p.low = b + l->low - su_p.left / 4; su_p.mat = b + l->mat - su_p.left / 8; su_p.heights = b + l->heights; su_p.plan = l->strips ? b + l->plan : NULL; su_p.thing_pics = (const uint16_t *)(b + l->pic);
     su_p.chars = b + l->chars; su_p.flags = b + l->flags;
     su_p.cells = (const uint16_t *)(b + l->cells); su_p.things = (const su_thing *)(b + l->thing); su_p.marks = (const su_mark *)(b + l->mark);
     memset(hidden, 0, sizeof hidden);

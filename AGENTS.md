@@ -57,6 +57,7 @@ picture: a change that compiles can still look wrong.
 | `games/template/` | The smallest whole game, about 70 lines: start here |
 | `games/night-post/` | A finished game: title, settings, saves, traffic, sound, tilt |
 | `games/maple-lantern/` | A finished small RPG: people who talk, fights, a boss, finding the way. Made from one sentence |
+| `games/rivet-coast/` | A finished run-and-gun: eight levels made of repeated strips, eight bosses, weapons |
 | `games/NAME/art.json`, `*.txt` | What a game is made of, and its levels. `docs/art.md` |
 | `port/host/` | Desktop: `--bench`, pictures, video, the macOS window |
 | `port/passport/` | Device: ESP-IDF project and the board support package. `docs/device.md` |
@@ -102,7 +103,7 @@ before, and what a device really measured. The emulator's count does not predict
   and the menu and follows the hand: `su_sway_tick` in `tick`, `su_sway_pose` in `draw`. Night Post shows how.
 - No LVGL. The engine owns the panel, so it also blacks out the round corners.
 - `su_save` writes flash and stops the picture for a moment: save at the end of a run, not in the middle.
-- The pack may be 5 MB. Ground is the biggest part: a smaller level first, then fewer `paints` and `turns`. Look at the list `./susuki sheet` prints.
+- The pack may be 5.5 MB. Ground is the biggest part: a smaller level first, or one made of strips (`docs/art.md`), then fewer `paints` and `turns`. Look at the list `./susuki sheet` prints.
 - Do not change `port/passport/components/bsp` for a game. It comes from FoloToy/ai-passport, without LVGL.
 - `tools/` is Node without packages.
 

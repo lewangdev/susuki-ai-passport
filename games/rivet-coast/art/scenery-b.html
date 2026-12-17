@@ -1,0 +1,2117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rivet Coast · Scenery B · Sprite Stack Viewer</title>
+<style>
+/* Layout idea: a square pixel stage on the left, a narrow control rail on the right, the slice sheet as a strip underneath. */
+:root {
+  --bg: #e6e9e2;
+  --panel: #f4f6f1;
+  --ink: #1c2421;
+  --muted: #5a6660;
+  --line: #c9cfc6;
+  --accent: #1c6f8c;
+  --ground: #1a1f27;
+  --ground-line: #232a34;
+  --font-display: "Silkscreen", "Courier New", monospace;
+  --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #161b1e;
+    --panel: #1e2529;
+    --ink: #e4e9e5;
+    --muted: #93a09a;
+    --line: #323c41;
+    --accent: #62bcd9;
+    --ground: #151a21;
+    --ground-line: #1e252e;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #161b1e;
+  --panel: #1e2529;
+  --ink: #e4e9e5;
+  --muted: #93a09a;
+  --line: #323c41;
+  --accent: #62bcd9;
+  --ground: #151a21;
+  --ground-line: #1e252e;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.45;
+}
+.wrap {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 24px 16px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+header { display: flex; flex-direction: column; gap: 4px; }
+h1 {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 22px;
+  letter-spacing: 0.02em;
+  margin: 0;
+  text-wrap: balance;
+}
+header p { margin: 0; color: var(--muted); max-width: 65ch; }
+.bench {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 20px;
+  align-items: start;
+}
+@media (max-width: 760px) {
+  .bench { grid-template-columns: minmax(0, 1fr); }
+}
+.stage { position: relative; aspect-ratio: 1; background: var(--ground); border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+  touch-action: none;
+  cursor: ew-resize;
+}
+.stage canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+.stage:focus-visible, button:focus-visible, input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.readout {
+  position: absolute;
+  left: 10px;
+  bottom: 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 3px 7px;
+  pointer-events: none;
+}
+.rail {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field .top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+label, .label { font-weight: 500; }
+output {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.hint { color: var(--muted); font-size: 13px; margin: 0; }
+input[type="range"] { width: 100%; accent-color: var(--accent); margin: 0; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+button {
+  font: inherit;
+  font-weight: 500;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.check { display: flex; gap: 8px; align-items: center; }
+.check input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
+.swatch {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+}
+.swatch[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sheet {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+h2 { font-size: 15px; font-weight: 600; margin: 0; }
+.sheet-scroll { overflow-x: auto; }
+.sheet-scroll canvas {
+  display: block;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  background: var(--ground);
+  border-radius: 3px;
+}
+.ticks {
+  display: grid;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted);
+  text-align: center;
+  margin-top: 4px;
+}
+.stage canvas { image-rendering: pixelated; }
+.rail { gap: 24px; }
+.swatch { width: 40px; height: 40px; }
+h1 { font-weight: bold; }
+.row button[aria-pressed="true"]:not(.swatch) { background: var(--accent); color: var(--panel); }
+#night { width: 18px; height: 18px; accent-color: var(--accent); }
+.sheet { min-width: 0; }
+#objects { max-height: 16rem; overflow-y: auto; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Rivet Coast · Scenery B</h1>
+    <p id="intro">Drag to turn the scenery. Switch to night view to inspect the lamps and furnace glow.</p>
+  </header>
+
+  <div class="bench">
+    <div class="stage" id="stage" tabindex="0" role="img" aria-label="Sprite-stacked object. Drag or use the left and right arrow keys to turn it.">
+      <canvas id="view" width="64" height="64"></canvas>
+      <div class="readout" id="readout">covers 0 x 0 px</div>
+    </div>
+
+    <div class="rail">
+      <div class="field">
+        <span class="label">Object</span>
+        <div class="row" id="objects"></div>
+      </div>
+
+      <div class="field">
+        <div class="top"><label for="turn">Turn</label><output id="turnOut" for="turn">0°</output></div>
+        <input type="range" id="turn" min="0" max="359" step="1" value="0">
+        <div class="row">
+          <button type="button" id="spin" aria-pressed="false">Spin</button>
+          <button type="button" id="reset">Reset</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <div class="top"><label for="night">Night view</label><input id="night" type="checkbox" autocomplete="off"></div>
+        <p class="hint">40° camera · Reset for the south-facing view. Drag or use the arrow keys to turn.</p>
+      </div>
+      <div class="field">
+        <span class="label" id="paintLabel">Paint</span>
+        <div class="row" id="paints"></div>
+      </div>
+    </div>
+  </div>
+
+  <section class="sheet">
+    <h2>Slice sheet</h2>
+    <p class="hint" id="sheetHint"></p>
+    <div class="sheet-scroll">
+      <canvas id="sheet" width="360" height="43"></canvas>
+      <div class="ticks" id="ticks"></div>
+    </div>
+  </section>
+</div>
+
+<script>
+//CORE-START
+var W = 12, H = 12, COUNT = 9, VIEW = 64;
+var HEIGHT = null;   // optional per-pixel height buffer (slice index + 1), filled by drawSlice for lightStack
+
+function makeSheet(w, h, count) {
+  var data = new Uint8ClampedArray(w * count * h * 4);
+  function set(z, x, y, c) {
+    if (x < 0 || y < 0 || x >= w || y >= h || z < 0 || z >= count) return;
+    var i = (y * w * count + z * w + x) * 4;
+    data[i] = c[0]; data[i + 1] = c[1]; data[i + 2] = c[2]; data[i + 3] = 255;
+  }
+  return { data: data, width: w * count, height: h, set: set };
+}
+
+// The origin is between the two central columns. x is a signed column index
+// (-1 and 0 at the centre), y runs from the back to the front, z from the road up.
+const HEAD = [255,233,163], TAIL = [232,52,44], WARM = [255,206,130], AMBER = [255,196,96];
+const IVORY = [255,231,172], ALLOY = [208,223,232], STEEL = [117,139,161],
+      TYRE = [47,46,61], RUBBER = [62,67,82], INK = [54,74,94],
+      GLASS = [49,90,123], SKY = [94,169,200], GLINT = [172,223,230],
+      GOLD = [250,164,54];
+const abs = Math.abs, max = Math.max, min = Math.min, hypot = Math.hypot;
+const between = (n,l,h) => n >= l && n <= h;
+const outer = x => x < 0 ? -1-x : x;
+
+// Rounded rectangle signed distance, measured to the centres of the edge voxels.
+function contour(u,v,u0,u1,v0,v1,r) {
+  const a = max(u0-u,u-u1)+r, b = max(v0-v,v-v1)+r;
+  return hypot(max(0,a),max(0,b)) + min(0,max(a,b)) - r;
+}
+function panel(u,v,u0,u1,v0,v1,r=1) {
+  return contour(u,v,u0,u1,v0,v1,r) < .48;
+}
+// Setback at the end of a circular fillet.
+function fillet(d,r) {
+  return d >= r ? 0 : r - Math.sqrt(max(0,d*(2*r-d)));
+}
+function studio(extra,palette=new Map()) {
+  const S = makeSheet(W,H,COUNT);
+  S.emissive = [HEAD,TAIL];
+  if (extra) S.emissive.push(extra);
+  function volume(x0,x1,y0,y1,z0,z1,material) {
+    for (let z=z0;z<=z1;z++) for (let y=y0;y<=y1;y++) for (let x=x0;x<=x1;x++) {
+      const c = material(x,y,z,outer(x));
+      if (c) S.set(z,x+W/2,y,palette.get(c) || c);
+    }
+  }
+  function body(z0,z1,material) { volume(-W/2,W/2-1,0,H-1,z0,z1,material); }
+  // Independent corner radii allow shallow pressings and domed roofs.
+  function box(x0,x1,y0,y1,z0,z1,r,c) {
+    const rx=min(r,(x1-x0)/2), ry=min(r,(y1-y0)/2), rz=min(r,(z1-z0)/2);
+    volume(x0,x1,y0,y1,z0,z1,(x,y,z,a)=>{
+      const dx=max(0,rx-min(x-x0,x1-x))/(rx+.48), dy=max(0,ry-min(y-y0,y1-y))/(ry+.48),
+            dz=max(0,rz-min(z-z0,z1-z))/(rz+.48);
+      if (dx*dx+dy*dy+dz*dz <= 1) return typeof c === 'function' ? c(x,y,z,a) : c;
+    });
+  }
+  function pair(a0,a1,...args) { box(a0,a1,...args); box(-a1-1,-a0-1,...args); }
+  return { S,body,volume,box,pair };
+}
+
+// Arch lips follow the wheel until the spring line, then drop vertically.
+// The wheel well is solid at its back. Each rubber shoulder rounds off into a dished rim.
+function runningGear(M,b,axles,r,paint) {
+  const hub = r-.5;
+  function arch(y,z) {
+    const d = min(abs(y-axles[0]),abs(y-axles[1]));
+    return hypot(d,max(0,z-hub))-r;
+  }
+  function shell(a,y,z,width,c) {
+    const d=arch(y,z);
+    if (d < 1.1 && a >= b-7) return;
+    if (d < 1.1) return RUBBER;
+    if (d < 2.95 && a >= b-3 && a < b+1) return d<1.65 ? STEEL : paint;
+    if (a < width) return c;
+  }
+  M.box(4-b,b-5,5,H-6,4,8,2,TYRE);
+  for (const yc of axles) {
+    M.pair(b-8,b,yc-r,yc+r,0,2*r-1,0,(x,y,z,a)=>{
+      const d=hypot(y-yc,z-hub), edge=a-(b-2);
+      if (d>r-.1 || (edge===1 && d>r-1.6) || (edge===2 && d>r*.29)) return;
+      if (d>r*.63) return TYRE;
+      if (edge>0 && d>r*.57) return;
+      if (d<r*.29) return edge===2 ? ALLOY : IVORY;
+      if (d<r*.43) return STEEL;
+      return ALLOY;
+    });
+  }
+  return shell;
+}
+
+function bumpers(M,b,high=8,rearPlate=true) {
+  for (const front of [false,true]) {
+    const y=front?H-5:0;
+    M.box(-b,b-1,y,y+4,high-3,high,1.6,(x,t,z,a)=>{
+      if (between(a,b-8,b-6) || z===high-3) return RUBBER;
+      return ALLOY;
+    });
+    if (front || rearPlate) M.box(-5,4,y+(front?2:0),y+(front?4:2),high-2,high+1,1,(x,t,z,a)=>
+      z===high-1 && (a===1 || a===3) ? INK : GOLD);
+  }
+}
+function mirrors(M,b,y,z,c) {
+  M.pair(b-3,W/2-2,y,y+2,z-1,z,0, RUBBER);
+  M.pair(W/2-4,W/2-1,y-1,y+2,z,z+4,1.4,(x,t,h)=>t===y-1?ALLOY:h===z?RUBBER:c);
+}
+function roundLamps(M,pitch,level,r) {
+  M.volume(-pitch-r-1,pitch+r,H-6,H-2,level-r,level+r,(x,y,z,a)=>{
+    const d=hypot(a-pitch,(z-level)*.92);
+    if (d>r+.25 || (d>r-.25 && y===H-2)) return;
+    return d<=r-1.05 ? HEAD : ALLOY;
+  });
+}
+function rearLights(M,b,lo,hi) {
+  M.pair(b-6,b-3,1,4,lo,hi,1,(x,y,z)=>z===hi?GOLD:z===lo+2?ALLOY:TAIL);
+}
+// Two streaks across blue safety glass and a narrow reflected sky band.
+function pane(u,v,width) {
+  const q = Math.floor(u+v*.72+width);
+  if (q===9 || q===10 || q===width*2+1) return GLINT;
+  if (between(q,5,8) || q===13 || between(q,2*width-2,2*width) || v===8) return SKY;
+  return GLASS;
+}
+function envelope(u,z,ink) {
+  const a=abs(u);
+  if (a>9 || z<0 || z>11) return;
+  const flap=4+a*.74;
+  if (abs(z-flap)<1.05 || (z<4 && abs(a+z-8.6)<.8)) return ink;
+  return IVORY;
+}
+
+function buildMailVan(p) {
+  const M=studio(null,new Map([[INK,TYRE]])), {box,pair,body,volume}=M, A=p.a, seam=p.seam, b=19;
+  const arch=runningGear(M,b,[15,62],7,A), enamel=p.press;
+  // Broad cheeks, a short curved scuttle, a raked screen, and a slightly
+  // narrower load box above the waist. Cut the reveals into the shell.
+  body(6,33,(x,y,z,a)=>{
+    const shoulder=fillet(33-z,4), toe=fillet(z-6,2.5);
+    const nose = z<19 ? 76-fillet(18-z,4) : 72-(z-19)*.43;
+    const back = 2+shoulder+toe;
+    const edge = b-.35-shoulder-toe-max(0,z-18)*.133;
+    const corner = fillet(min(y-back,nose-y),z<19?5:4);
+    if (y<back-.45 || y>nose+.45) return;
+    let width=edge-corner, c=A;
+    if (between(z,14,16) && y<72) { c=IVORY; if (y>4 && y<70) width+=z===16?1.2:.65; }
+    if (between(z,19,31) && y>59 && a<15 && panel(x,z,-15,14,19,31,2)) {
+      const depth=nose-y;
+      if (depth<.65) return;
+      c=pane(x,z-19,15);
+      if (z===19 || (z===20 && (between(x,-12,-4) || between(x,2,10)))) c=TYRE;
+    } else if (y<=5) {
+      if (a===0 || a===14 || z===9 || z===31) c=seam;
+      if (a===0 && y===2 && !between(z,18,29)) return;
+      if (a<14 && z>9 && z<31) {
+        if (y===2 && z<18) return;
+        c=envelope(x+.5,z-18,seam) || c;
+      }
+    } else if (a>12) {
+      if (panel(y,z,45,Math.floor(nose)-5,19,30,2)) {
+        width-=1.35;
+        c=y===59 ? RUBBER : pane(y-55,z-19,10);
+      } else if (panel(y,z,7,40,18,31,2)) {
+        width-=.55;
+        c=envelope(y-23,z-19,seam)||enamel;
+      }
+      if (y===6 || y===42 || (y===68 && z<18) || z===8) c=seam;
+      if (y===43 && z>9 && z<31) width-=1;
+    }
+    if (y>69 && z===17 && a<12) c=seam;
+    return arch(a,y,z,width,c);
+  });
+  // Pressed roof skin with rolled rain gutters, ribs and the front peak.
+  box(-18,17,2,67,31,34,3,A);
+  box(-15,14,5,64,33,35,2,A);
+  box(-14,13,63,68,31,32,1.5,A);
+  pair(17,18,6,63,31,32,1,seam);
+  pair(15,16,8,61,34,35,1,enamel);
+  for (let x=-11;x<=10;x+=5) box(x,x+1,7,55,35,36,1,enamel);
+  pair(11,13,60,65,33,34,1,ALLOY);
+  // Door furniture and sliding track.
+  pair(18,20,45,50,17,18,1,ALLOY);
+  pair(17,19,36,39,16,18,1,ALLOY);
+  pair(18,19,12,36,11,12,1,seam);
+  pair(17,19,27,51,6,7,1,STEEL);
+  pair(17,18,28,50,8,9,1,enamel);
+  pair(18,19,7,10,18,19,1,STEEL);
+  for (const z of [12,27]) pair(12,15,1,4,z,z+1,1,STEEL);
+  box(-4,3,1,4,15,16,1,ALLOY);
+  box(-5,4,1,4,10,13,1,(x,y,z,a)=>z===11 && a!==2?RUBBER:GOLD);
+  // Louvered radiator, inset vents, raised chrome bezels and bullnose bumper.
+  box(-9,8,75,77,9,15,2,(x,y,z)=>z===12 || z===15 ? STEEL : TYRE);
+  box(-7,6,76,78,14,15,1,ALLOY);
+  pair(4,12,70,73,17,18,1,(x,y,z,a)=>a%3?seam:A);
+  for (const x of [-12,2]) {
+    box(x,x+8,70,71,19,20,1,TYRE);
+    box(x+6,x+9,70,71,20,21,1,RUBBER);
+  }
+  roundLamps(M,12,12,4);
+  pair(16,18,70,73,12,13,1,GOLD);
+  rearLights(M,20,9,15);
+  bumpers(M,b,8,false);
+  mirrors(M,b,66,20,A);
+
+  // The rack is built from three crossbars under the load and a raised hoop.
+  for (const y of [9,26,43]) {
+    pair(12,15,y,y+2,33,38,1,STEEL);
+    box(-15,14,y,y+2,35,36,1,IVORY);
+  }
+  pair(14,15,8,46,38,39,1,IVORY);
+  for (const y of [8,45]) box(-15,14,y,y+1,38,39,1,IVORY);
+  const kraft=[189,112,55], string=[114,63,41];
+  function parcel(l,r,back,front,top,paper) {
+    const cx=Math.floor((l+r)/2), cy=Math.floor((back+front)/2);
+    box(l,r,back,front,36,top,1.4,(x,y,z)=>{
+      if (x===cx || y===cy) return string;
+      if (z===top && y===front-2 && x>=cx+3 && x<r) return kraft;
+      if (x===cx+1 || y===cy+1) return IVORY;
+      if (z===top && between(x,l+2,cx-1) && between(y,back+2,back+5))
+        return y===back+3 && x<cx-2 ? STEEL : ALLOY;
+      if (abs(x-r)<2 && z===top-1 && y>cy) return kraft;
+      return paper;
+    });
+    box(cx-2,cx+2,cy-2,cy+2,top,top+1,1,(x,y)=>abs(x-cx)===abs(y-cy)?string:IVORY);
+  }
+  parcel(-13,1,11,31,44,kraft);
+  parcel(3,12,13,29,42,GOLD);
+  // Bound canvas roll with coiled ends.
+  volume(-13,12,33,43,36,45,(x,y,z,a)=>{
+    const d=hypot(y-38,z-40);
+    if (d>4.55) return;
+    if (between(a,7,8)) return IVORY;
+    if (a===12 && (d<1.4 || d>3 && d<4)) return TYRE;
+    if (y===40 && z>=42 && a%3===0) return STEEL;
+    return (y===36 || y===37) && z>=42 ? SKY : GLASS;
+  });
+  box(9,12,54,57,34,37,1,RUBBER);
+  for(let z=36;z<=45;z++) {
+    const y=55-Math.floor((z-36)*.20);
+    box(10,11,y,y+1,z,z,0,z>43?ALLOY:TYRE);
+  }
+  return M.S;
+}
+
+
+// A short, high-backed hatch and a longer three-box taxi. The windshields
+// follow separate profiles so that the taxi has room for a boot lid.
+function buildTownCar(p) {return saloon(p,false);}
+function buildTaxi(p) {return saloon(p,true);}
+function saloon(p,taxi) {
+  const M=studio(taxi?AMBER:null), {box,pair,body}=M, b=18, A=p.a, trim=p.trim;
+  const rear=taxi?15:13, front=H-15, roof=taxi?29:31, post=taxi?37:32;
+  const arch=runningGear(M,b,[rear,front],7,A);
+  // Swelled front wings and rear quarters. The bonnet rolls down into the grille.
+  body(5,19,(x,y,z,a)=>{
+    const end=min(y-2,H-3-y), roll=fillet(z-5,3);
+    const wing=abs(a-12)<4 ? 1 : 0;
+    const drop=max(0,y-(H-20)), boot=max(0,(taxi?17:9)-y);
+    const deck=18+wing*.7-drop*drop*.01-boot*boot*.009-fillet(17.5-a,4);
+    if (z>deck+.4 || end<roll-.4) return;
+    const waist=fillet(19-z,3), curve=fillet(end,taxi?5:7);
+    let width=b-.5-curve-roll-waist-.75*Math.sin(Math.PI*max(0,min(1,(y-rear)/(front-rear))));
+    let c=A;
+    if (taxi && a>=15 && between(z,12,17) && y>10 && y<H-10) {
+      c=(Math.floor((y+1)/3)+Math.floor(z/3))%2 ? TYRE : IVORY;
+    }
+    if (a>=14 && (y===post || y===rear+2 || y===front-3) && z>7) {c=p.seam;width-=.6;}
+    if (z===9 && y>rear+6 && y<front-6) c=ALLOY;
+    if (a===10 && y>H-21 && z>=15 && y<H-6) c=p.seam;
+    if (a<12 && y===H-7 && z>=15) c=p.seam;
+    if (a<12 && y===(taxi?6:4) && z>12) c=p.seam;
+    return arch(a,y,z,width,c);
+  });
+  body(17,roof,(x,y,z,a)=>{
+    const h=z-17, crown=fillet(roof-z,4);
+    const back=(taxi?14:5)+h*(taxi ? .86 : .59)+crown;
+    const nose=H-18-h*(taxi?1.08:.93)-crown;
+    if (y<back-.4 || y>nose+.4) return;
+    let width=16.9-h*.217-crown-fillet(min(y-back,nose-y),4.5);
+    let c=taxi && z>=roof-3?trim:A;
+    const top=roof-4, limit=14-.15*h;
+    if (between(z,19,top)) {
+      const edge=(z===19 || z===top)?1:0;
+      if (a<limit-edge && (y>=nose-5 || y<=back+5)) {
+        if (min(nose-y,y-back)<.6) return;
+        c=pane(x,z-19,13);
+        if (z===19) c=RUBBER;
+      } else if (a>10 && y>=back+4+edge && y<=nose-4-edge) {
+        width-=1.05;
+        c=abs(y-post)<1.5 || (!taxi && y===19) ? TYRE : pane(y-(y<post?post-10:post+9),z-19,9);
+      }
+    }
+    if (z===18 && a>12 && y>back+3 && y<nose-3) { c=ALLOY;width+=.65; }
+    if (a<width) return c;
+  });
+  // Hood stampings, bright belt moulding, door pulls and foot strip.
+  pair(15,17,rear+5,rear+9,16,17,1,ALLOY);
+  pair(15,17,post+3,post+7,16,17,1,ALLOY);
+  pair(15,17,rear+8,front-8,6,7,1,RUBBER);
+  mirrors(M,b,H-25,18,A);
+  if (taxi) {
+    box(-8,7,35,42,28,30,1.5,TYRE);
+    box(-7,6,36,41,30,35,2.8,(x,y,z,a)=>{
+      if (a===6 || z===30) return STEEL;
+      if (z===35 && a>4) return;
+      return z===31 && a===3 ? TYRE : AMBER;
+    });
+    pair(9,10,23,44,28,29,1,trim);
+    box(-15,14,H-5,H-2,9,14,1.5,(x,y,z,a)=>{
+      if (a<7) return a%2 ? STEEL : RUBBER;
+      if (z===9 || z===14) return ALLOY;
+      return a>12? GOLD : HEAD;
+    });
+    box(-14,13,3,5,16,17,1,A);
+    box(-14,13,1,4,10,14,1,(x,y,z,a)=>a>7?(a===11?IVORY:TAIL):a>5?ALLOY:TYRE);
+  } else {
+    // A smoked glass tilt panel in the crown of the hatch.
+    box(-11,10,27,40,30,31,2,(x,y,z,a)=>{
+      if (a>9 || y===27 || y===40) return STEEL;
+      return pane(x,y-27,11);
+    });
+    box(-12,11,10,13,27,28,1.5,A);
+    box(-8,7,H-5,H-2,9,13,2,(x,y,z)=>z===12?ALLOY:TYRE);
+    roundLamps(M,11,12,4);
+    rearLights(M,b+1,10,17);
+    box(-6,5,1,4,12,13,1,ALLOY);
+  }
+  bumpers(M,b);
+  return M.S;
+}
+
+function buildKeiTruck(p) {
+  const M=studio(null,new Map([[INK,TYRE],[RUBBER,TYRE],[IVORY,ALLOY],[GLINT,ALLOY]])),
+        {body,volume,pair,box}=M, b=17, A=p.a, stripe=p.trim;
+  const arch=runningGear(M,b,[15,62],7,A);
+  // Exposed ladder chassis under the bed, with the cab arched over the front wheels.
+  body(6,34,(x,y,z,a)=>{
+    if (y<2 || y>74) return;
+    if (y<46) {
+      if (z>15) return;
+      const rail=z>=12, width=rail?16.9:12;
+      return arch(a,y,z,width,rail?A:TYRE);
+    }
+    const crown=fillet(34-z,4), toe=fillet(z-6,3);
+    const nose=74-(z>17 ? 2.2+(z-17)*.34 : fillet(17-z,3.5))-crown;
+    const back=46+crown;
+    let width=b-.5-toe-crown-fillet(min(y-back,nose-y),3.6)-max(0,z-18)*.055;
+    if (y<back-.35 || y>nose+.35) return;
+    let c=between(z,14,17)?stripe:A;
+    if (a<13 && z>=19 && z<=31 && (y>61 || y<51)) {
+      if (min(y-back,nose-y)<.65) return;
+      c=z===19?TYRE:pane(x,z-19,13);
+    } else if (a>=11 && panel(y,z,50,Math.floor(nose)-4,19,30,2)) {
+      width-=1.3;
+      c=y===60?RUBBER:pane(y-58,z-19,8);
+    } else if (a>12 && (y===48 || (y===66 && z<18))) c=STEEL;
+    return arch(a,y,z,width,c);
+  });
+  box(-16,15,45,68,31,35,3,A);
+  pair(14,15,48,65,34,35,1,stripe);
+  box(-13,12,65,68,31,32,1,stripe);
+  for(let x=-10;x<=10;x+=5) box(x,x+1,48,58,35,36,1,A);
+  pair(15,17,50,54,16,17,1,ALLOY);
+  mirrors(M,b,64,20,stripe);
+  box(-14,13,72,76,9,14,1.4,(x,y,z,a)=>{
+    if(a>=8) return a===13?GOLD:z===14?ALLOY:HEAD;
+    return z===10 || z===12 ? STEEL:TYRE;
+  });
+  pair(12,16,2,5,8,12,1,(x,y,z)=>z===12?GOLD:TAIL);
+  bumpers(M,b);
+
+  // Hinged drop sides, capped uprights and a separate cab guard.
+  pair(15,16,2,45,14,21,1,(x,y,z)=>z===16?stripe:A);
+  box(-16,15,2,4,14,21,1,(x,y,z)=>z===16?stripe:A);
+  for(const y of [4,22,42]) pair(15,17,y,y+2,12,21,1,(x,t,z)=>z===13 || z===20?STEEL:A);
+  pair(8,11,1,3,12,15,1,STEEL);
+  pair(13,14,43,45,19,37,1,stripe);
+  box(-15,14,43,45,35,37,1,stripe);
+  pair(11,14,42,45,36,39,1,STEEL);
+  // Slatted produce crates. End grain, mortises and two sizes of nail.
+  const wood=[183,108,54], pine=[230,164,81], grain=[136,77,47];
+  function crate(l,y,top,lid) {
+    const r=l+13, f=y+17;
+    box(l,r,y,f,16,top,1,(x,t,z)=>{
+      const dx=min(x-l,r-x), dy=min(t-y,f-t);
+      if (dx>=2 && dy>=2 && z>17) return;
+      if (dx<2 && dy<2) return z===top && dx===dy?grain:pine;
+      if (z===top) return pine;
+      if (z===top-2 && dy<2 && between(dx,5,7)) return grain;
+      if (z%4===0) return grain;
+      return z%4===1?pine:wood;
+    });
+    if (lid) {
+      box(l,r,y,f,top-1,top,1,(x,t,z)=> (t-y)%4===0?grain:wood);
+      for (const k of [l+1,r-2]) box(k,k+1,y,y+17,top,top+1,0,(x,t,z)=>t===y+1||t===f-1?STEEL:pine);
+      box(l+4,l+8,y+3,y+8,top,top+1,1,(x,t,z)=>t===y+5 && x>l+4?stripe:IVORY);
+    }
+  }
+  // A folded head and five cupped outer leaves. Spiral veins are part of
+  // the cabbage, independent of world light and vehicle heading.
+  const leaf=[58,137,65], lime=[151,206,72], vein=[213,231,121];
+  function cabbage(cx,cy,cz,r,phase) {
+    volume(cx-r-1,cx+r+1,cy-r-1,cy+r+1,cz-r,cz+r+1,(x,y,z)=>{
+      const u=(x-cx)/r, v=(y-cy)/r, h=(z-cz)/r, rho=hypot(u,v);
+      const angle=Math.atan2(v,u)+phase, fold=Math.cos(angle*5+rho*3);
+      if (hypot(rho,h*.97)<.81+.055*Math.cos(angle*3+h*3)) {
+        return Math.cos(3*angle+rho*5)>.6?vein:lime;
+      }
+      if (rho<1.02+.12*fold && h<.74+.21*fold-rho*.42 && h>rho*1.4-1.66)
+        return fold>.68?lime:leaf;
+    });
+  }
+  crate(-14,5,25,false); crate(0,5,28,true);
+  crate(-14,24,27,false); crate(0,24,24,false);
+  cabbage(-8,9,25,5,1); cabbage(-7,17,25,6,3);
+  cabbage(-8,29,28,6,4); cabbage(-6,37,28,5,2);
+  cabbage(7,28,25,5,0); cabbage(7,36,25,6,3);
+  return M.S;
+}
+
+function buildBus(p) {
+  const M=studio(WARM), {body,pair,box}=M, b=23, red=p.trim, cream=p.a;
+  const arch=runningGear(M,b,[24,92],9,red);
+  // Sash windows above a continuous belt. The kerb side has two
+  // double folding doors with deep footwells and steel steps.
+  const bays=[7,20,33,46,59,72,85,98];
+  function folding(x,y) {
+    return x<0 && (between(y,32,45) || between(y,98,111));
+  }
+  body(6,48,(x,y,z,a)=>{
+    const top=fillet(48-z,7), bottom=fillet(z-6,3.5);
+    const back=2+bottom+top, front=115-top-bottom-max(0,z-24)*.105;
+    const end=min(y-back,front-y);
+    if (end<-.42) return;
+    const corner=fillet(end,8.5);
+    let width=b-.5-top-bottom-corner-max(0,z-22)*.053;
+    let c=z<22?red:cream;
+    if (between(z,18,19)) c=cream;
+    if (between(z,22,23)) {width+=.88;c=ALLOY;}
+    if (between(z,41,42)) c=red;
+    if (a>=16 && y>6 && y<112) {
+      const door=folding(x,y);
+      if (door && z<40) {
+        const t=(y-(y<50?32:98))%7;
+        width-=t===0?1.8:1;
+        c=t===0 ? RUBBER : cream;
+        if (between(t,1,5) && (between(z,24,38) || between(z,12,20))) c=z<24?GLASS:WARM;
+        if (z<10) c=STEEL;
+      } else if (between(z,25,39)) {
+        const bay=Math.floor((y-7)/13), u=y-bays[bay];
+        if (panel(u,z,0,10,25,39,2)) {
+          width-=1.55;
+          const curtain=(u<2 || u>8) && (z>35 || z<29) && bay%3!==1;
+          c=curtain?GOLD:WARM;
+          if (z===35) {width+=.9;c=STEEL;}
+          if (z<=27 && (u<4 || (bay%2===0 && u>6))) c=INK;
+          if (bay===2 || bay===5 || (bay===6 && x>0)) {
+            const head=bay===5 ? 6 : 4;
+            if (hypot(u-head,z-30)<2.2 || (z<29 && abs(u-head)<3)) c=INK;
+          }
+          if (z===39) c=GOLD;
+        }
+      } else if (z<18 && y>34 && y<81) {
+        if (y===36 || y===56 || y===78 || z===9) c=p.seam;
+        if (between(z,13,14) && (between(y,45,48) || between(y,65,68))) c=STEEL;
+      }
+      if (!door && z<16 && between(y,7,15) && z%3===0) {width-=1;c=TYRE;}
+    }
+    if (y>106 && a<18 && panel(x,z,-18,17,23,39,3)) {
+      if (front-y<1 && a>0) return;
+      c=a===0?cream:pane(x,z-23,16);
+      if (z===23 || (z===25 && a>4 && a<14)) c=TYRE;
+    }
+    if (y<11 && panel(x,z,-17,16,25,38,3)) {
+      if (y-back<1 && a>0) return;
+      c=a===0 || z===35?STEEL:WARM;
+      if (z===25 && a>4) c=INK;
+    }
+    if (y<7 && z>=11 && z<=17 && a<13 && z%3===1) c=p.seam;
+    return arch(a,y,z,width,c);
+  });
+  // Rounded barrel roof, rain rails, two pressed hatches and a louvered fan cowl.
+  body(41,49,(x,y,z,a)=>{
+    const side=fillet(22-a,8), end=fillet(min(y-2,113-y),9);
+    if (a>22 || y<2 || y>113 || z>49-side-end+.45) return;
+    if (contour(x,y,-23,22,2,113,9)>.2) return;
+    return z===41?red:cream;
+  });
+  pair(21,22,10,105,41,42,1,red);
+  pair(15,16,12,102,46,49,1,cream);
+  for (const y of [9,34,57,78,102]) pair(16,18,y,y+2,46,48,1,STEEL);
+  for(const y of [40,81]) {
+    box(-11,10,y,y+14,48,50,2,STEEL);
+    box(-10,9,y+1,y+13,50,51,2,cream);
+    pair(7,8,y+4,y+10,51,52,1,STEEL);
+    box(-6,5,y+4,y+10,51,52,1,(x,t,z,a)=>t===y+10?STEEL:ALLOY);
+  }
+  box(-13,12,10,32,48,52,3,(x,y,z,a)=>z===49?red:cream);
+  for (let y=14;y<=27;y+=3) box(-9,8,y,y+1,52,53,1,STEEL);
+  for(let x=-10;x<=10;x+=5) box(x,x+1,59,76,49,50,1,cream);
+  // Destination blinds and wraparound front apron.
+  box(-12,11,110,114,39,46,2,(x,y,z,a)=>{
+    if(z===46 || z===39 || a>10) return red;
+    if(between(z,41,44) && (between(x,-8,-6) || between(x,-3,7) && z!==42)) return WARM;
+    return INK;
+  });
+  box(-10,9,112,116,11,17,2,(x,y,z,a)=>z%2===0?STEEL:TYRE);
+  pair(11,18,111,115,11,19,2,cream);
+  roundLamps(M,14,15,4);
+  rearLights(M,22,11,19);
+  pair(11,17,1,4,40,42,1,red);
+  pair(16,18,5,8,42,45,1,GOLD);
+  box(-6,5,1,3,19,22,1,INK);
+  mirrors(M,b,108,28,red);
+  bumpers(M,b,10);
+  for(const y of [32,98]) {
+    box(-24,-18,y,y+13,5,8,1,(x,t,z)=>z===8?ALLOY:TYRE);
+    if (y===98) box(-23,-17,110,114,6,9,1.8,ALLOY);
+    box(-23,-20,y+6,y+7,11,38,1,RUBBER);
+  }
+  return M.S;
+}
+// Records how far each slice's pixels reach from the slice centre, so drawSlice can skip the empty space around them.
+function measureSheet(sheet, w, h, count) {
+  var hw = Math.floor(w / 2), hh = Math.floor(h / 2), rad = new Uint16Array(count);
+  for (var z = 0; z < count; z++) {
+    var m = 0;
+    for (var y = 0; y < h; y++) for (var x = 0; x < w; x++) {
+      if (!sheet.data[(y * sheet.width + z * w + x) * 4 + 3]) continue;
+      var dx = Math.max(Math.abs(x - hw), Math.abs(x + 1 - hw)), dy = Math.max(Math.abs(y - hh), Math.abs(y + 1 - hh));
+      if (dx * dx + dy * dy > m) m = dx * dx + dy * dy;
+    }
+    rad[z] = m ? Math.ceil(Math.sqrt(m)) + 1 : 0;
+  }
+  sheet.rad = rad;
+  return sheet;
+}
+
+// Draws one slice into buf (VIEW x VIEW RGBA) with nearest neighbor sampling.
+// transform = translate(pos) * translate(0, -lift) * scale(1, squash) * rotate(turn)
+function drawSlice(buf, sheet, z, px, py, turn, squash, lift, flat) {
+  var cos = Math.cos(turn), sin = Math.sin(turn);
+  var hw = Math.floor(W / 2), hh = Math.floor(H / 2);
+  var R = sheet.rad ? sheet.rad[z] : Math.ceil(Math.sqrt(W * W + H * H) / 2) + 1;
+  var cy = py - lift, data = sheet.data, sw = sheet.width;   // locals: the loop must not look these up per pixel
+  var y0 = Math.max(0, Math.floor(cy - R * squash)), y1 = Math.min(VIEW - 1, Math.ceil(cy + R * squash));
+  var x0 = Math.max(0, Math.floor(px - R)), x1 = Math.min(VIEW - 1, Math.ceil(px + R));
+  for (var y = y0; y <= y1; y++) {
+    var ey = (y + 0.5 - cy) / squash;
+    for (var x = x0; x <= x1; x++) {
+      var ex = x + 0.5 - px;
+      var sx = Math.floor(ex * cos + ey * sin + hw);
+      var sy = Math.floor(-ex * sin + ey * cos + hh);
+      if (sx < 0 || sy < 0 || sx >= W || sy >= H) continue;
+      var si = (sy * sw + z * W + sx) * 4;
+      if (data[si + 3] === 0) continue;
+      var di = (y * VIEW + x) * 4;
+      if (flat) {
+        if (buf[di + 3] === 0) { buf[di] = flat[0]; buf[di + 1] = flat[1]; buf[di + 2] = flat[2]; buf[di + 3] = flat[3]; }
+      } else {
+        buf[di] = data[si]; buf[di + 1] = data[si + 1]; buf[di + 2] = data[si + 2]; buf[di + 3] = 255;
+        if (HEIGHT) HEIGHT[y * VIEW + x] = z + 1;
+      }
+    }
+  }
+}
+
+// Static-stack interface for tools/export.js and its reference renders.
+function prepareSheet(s, w, h, count) {
+  return measureSheet(s, w, h, count);
+}
+function frameOf(s) { return s; }
+function blinkStack() {}
+function drawStack(buf, sheet, px, py, turn, squash, spacing) {
+  for (let z=0;z<COUNT;z++) {
+    drawSlice(buf, sheet, z, px, py, turn, squash, Math.round(z*spacing), null);
+  }
+}
+
+function outlineStack(buf, c) {
+  var mark = [];
+  for (var y = 0; y < VIEW; y++) for (var x = 0; x < VIEW; x++) {
+    var i = (y * VIEW + x) * 4;
+    if (buf[i + 3] === 255) continue;
+    if ((x > 0 && buf[i - 4 + 3] === 255) || (x < VIEW - 1 && buf[i + 4 + 3] === 255) ||
+        (y > 0 && buf[i - VIEW * 4 + 3] === 255) || (y < VIEW - 1 && buf[i + VIEW * 4 + 3] === 255)) mark.push(i);
+  }
+  for (var k = 0; k < mark.length; k++) {
+    var j = mark[k];
+    buf[j] = c[0]; buf[j + 1] = c[1]; buf[j + 2] = c[2]; buf[j + 3] = 254;
+  }
+}
+// Lighting pass, run on the finished frame. height holds slice index + 1 for every drawn pixel, 0 where empty.
+// The light comes from compass angle lightDeg in screen space (0 = top of the screen, 90 = right).
+// Tops stay at full brightness. Walls get brighter when the light is in front and darker when it is behind.
+// A pixel with something taller between it and the light is shaded; an edge that drops off toward the light is lit.
+// Colours listed in sheet.emissive stay full bright and spill a soft halo onto the hull and the ground.
+// k scales the sampling distances and the halo for higher resolution sheets (1 for small objects, 2 for the gunship).
+function lightStack(buf, height, sheet, lightDeg, k) {
+  k = k || 1;
+  var a = lightDeg * Math.PI / 180, lx = Math.sin(a), ly = -Math.cos(a);
+  var sx = lx > 0.2 ? 1 : lx < -0.2 ? -1 : 0, wx = Math.abs(lx);
+  var em = sheet.emSet;
+  if (!em) {
+    em = sheet.emSet = {};
+    (sheet.emissive || []).forEach(function (c) {
+      var t = new Uint8ClampedArray(3); t[0] = c[0]; t[1] = c[1]; t[2] = c[2];
+      em[t[0] << 16 | t[1] << 8 | t[2]] = 1;
+    });
+  }
+  function hAt(x, y) { return (x < 0 || y < 0 || x >= VIEW || y >= VIEW) ? 0 : height[y * VIEW + x]; }
+  var acc = new Float32Array(VIEW * VIEW * 3), lamps = [];
+  var x, y, p, i;
+  for (y = 0; y < VIEW; y++) for (x = 0; x < VIEW; x++) {
+    p = y * VIEW + x; i = p * 4;
+    if (buf[i + 3] !== 255) continue;
+    if (em[buf[i] << 16 | buf[i + 1] << 8 | buf[i + 2]]) { lamps.push(p); continue; }
+    var h = height[p], f = 1;
+    if (hAt(x, y - 1) > h) f = 0.82 + 0.3 * ly;                        // wall: lit from the front, dim from behind
+    if (sx !== 0) {
+      var toward = hAt(x + sx * 2 * k, y), away = hAt(x - sx * 2 * k, y);
+      if (toward >= h + 2 * k) f *= 1 - 0.38 * wx;                     // in the shade of something taller
+      else if (toward < h - k) f *= 1 + 0.28 * wx;                     // edge facing the light
+      if (away < h - k && toward >= h - k) f *= 1 - 0.16 * wx;         // edge facing away
+    }
+    if (ly < -0.2 && hAt(x, y - 3 * k) > h + 4 * k) f *= 1 + 0.3 * ly; // cast shadow from a taller part behind
+    if (ly > 0.2 && hAt(x, y + 3 * k) > h + k) f *= 1 - 0.3 * ly;      // or from one in front
+    f *= 0.92;
+    buf[i] = buf[i] * f * 0.95; buf[i + 1] = buf[i + 1] * f; buf[i + 2] = Math.min(255, buf[i + 2] * f * 1.06);
+  }
+  // halo: each lamp pixel adds a little of its colour to everything within about 4 px
+  var R = 4 * k, RR = R + 0.3, gain = 0.085 / (k * k);
+  for (var n = 0; n < lamps.length; n++) {
+    p = lamps[n]; i = p * 4;
+    var px = p % VIEW, py = (p - px) / VIEW, r = buf[i], g = buf[i + 1], b = buf[i + 2];
+    for (var dy = -R; dy <= R; dy++) for (var dx = -R; dx <= R; dx++) {
+      var d = Math.sqrt(dx * dx + dy * dy);
+      if (d > RR || d === 0) continue;
+      var qx = px + dx, qy = py + dy;
+      if (qx < 0 || qy < 0 || qx >= VIEW || qy >= VIEW) continue;
+      var w = (1 - d / RR); w = w * w * gain;
+      var q = (qy * VIEW + qx) * 3;
+      acc[q] += r * w; acc[q + 1] += g * w; acc[q + 2] += b * w;
+    }
+  }
+  for (p = 0; p < VIEW * VIEW; p++) {
+    var m = Math.max(acc[p * 3], acc[p * 3 + 1], acc[p * 3 + 2]);
+    if (m < 3) continue;
+    i = p * 4;
+    if (buf[i + 3] >= 254) {                                           // hull or outline: add the light
+      if (buf[i + 3] === 255 && em[buf[i] << 16 | buf[i + 1] << 8 | buf[i + 2]]) continue;
+      buf[i] = Math.min(255, buf[i] + acc[p * 3]); buf[i + 1] = Math.min(255, buf[i + 1] + acc[p * 3 + 1]);
+      buf[i + 2] = Math.min(255, buf[i + 2] + acc[p * 3 + 2]);
+    } else if (buf[i + 3] === 0) {                                     // empty: a translucent glow over the ground
+      buf[i] = acc[p * 3] / m * 255; buf[i + 1] = acc[p * 3 + 1] / m * 255; buf[i + 2] = acc[p * 3 + 2] / m * 255;
+      buf[i + 3] = Math.min(170, m * 1.5);
+    }
+  }
+}
+//CORE-END
+
+var OBJECTS = [
+  ...(() => {
+    // Rivet Coast. All dimensions are native pixels. Coordinates run east, south,
+    // up from the centre of the footprint. Heights start at zero.
+    const colour = hex => hex.match(/../g).map(pair => parseInt(pair,16));
+    const [iron,steel,zinc,tin,cream,putty,sea,teal,yellow,ochre,rust,copper,
+           red,vermilion,brass,gold,bark,wood,oak,coal,moss,snow,frost,
+           stone,granite,light,amber,fire,scarlet,arc,green,white] = [
+      '2f3d4c','4a5d6e','748998','a9bcc4','efe3c4','cdbb92','1f6f78','2f9a98',
+      'f2b632','c98a1e','8c4326','b8622f','a8342e','d4503c','b98a3a','e2bd62',
+      '5d4030','8a6343','b58c5e','1a2029','55703a','e9f1f5','bfd3e0',
+      '6c6a72','8f8c90','ffe9a8','ffb347','ff6a2b','ff3b30','5ff0ff','b6ff5a','fff8e0'
+    ].map(colour);
+    const {sin,cos,atan2,PI,sqrt,floor,round,ceil}=Math, tau=2*PI;
+    const clamp=(x,l,h)=>max(l,min(h,x));
+    const objects=[];
+    const paint=(name,a,trim,glow=[])=>({name,a,trim,glow});
+
+    // Native sheet builders live here because exporter reads just the core and OBJECTS.
+    function stack(id,name,w,h,count,paints,note,draw,fps=0) {
+      const view=2*ceil((count+hypot(w,h)*.75+14)/2);
+      objects.push({
+        id,name,w,h,count,view,pos:[view/2,floor((view+count)/2)],
+        maxSpacing:1.5, shadowSlice:0, sheetScale:2, paints, note,
+        build(p) {
+          const frames=Array.from({length:fps?4:1},(_,i)=>{
+            const sheet=makeSheet(w,h,count);
+            sheet.emissive=p.glow;
+            draw(workshop(sheet,w,h,count),p,i);
+            return sheet;
+          });
+          if(fps) Object.assign(frames[0],{frames,fps,loop:frames.length/fps});
+          return frames[0];
+        }
+      });
+    }
+
+    // Scan a bounded piece of a stack. Voxels are sampled at half-integer
+    // horizontal centres. A material callback can leave a hole by returning nothing.
+    function workshop(sheet,w,h,n) {
+      function fill(x0,x1,y0,y1,z0,z1,material) {
+        const left=max(-w/2,ceil(x0-.5)),right=min(w/2-1,floor(x1-.5)),
+              back=max(-h/2,ceil(y0-.5)),front=min(h/2-1,floor(y1-.5));
+        for(let z=max(0,ceil(z0));z<=min(n-1,z1);z++)
+          for(let y=back;y<=front;y++) for(let x=left;x<=right;x++){
+            const c=material(x+.5,y+.5,z);
+            if(c) sheet.set(z,x+w/2,y+h/2,c);
+          }
+      }
+      const pigment=(m,x,y,z)=>typeof m==='function'?m(x,y,z):m;
+      function box(cx,cy,b,w,d,h,m,r=1) {
+        const a=w/2,e=d/2,t=h/2,rx=min(r,a),ry=min(r,e),rz=min(r,t);
+        fill(cx-a,cx+a,cy-e,cy+e,b,b+h-1,(x,y,z)=>{
+          const u=abs(x-cx)-a,v=abs(y-cy)-e;
+          if(u>=0 || v>=0) return;
+          if(r && (max(0,u+rx)/rx)**2+(max(0,v+ry)/ry)**2+
+            (max(0,abs(z-b-t+.5)-t+rz)/rz)**2>1) return;
+          return pigment(m,x,y,z);
+        });
+      }
+      function oval(x,y,z,a,b,c,m) {
+        fill(x-a,x+a,y-b,y+b,z-c,z+c,(u,v,l)=>{
+          if(((u-x)/a)**2+((v-y)/b)**2+((l-z)/c)**2<=1) return pigment(m,u,v,l);
+        });
+      }
+      function spindle(axis,x,y,z,r,length,m,hole) {
+        function section(a,b,u,v,l) {
+          const s=a*a+b*b;
+          if(s<=r*r && s>=hole*hole) return pigment(m,u,v,l);
+        }
+        if(axis===2) fill(x-r,x+r,y-r,y+r,z,z+length-1,(u,v,l)=>section(u-x,v-y,u,v,l));
+        if(axis===1) fill(x-r,x+r,y,y+length-.01,z-r,z+r,(u,v,l)=>section(u-x,l-z,u,v,l));
+        if(axis===0) fill(x,x+length-.01,y-r,y+r,z-r,z+r,(u,v,l)=>section(v-y,l-z,u,v,l));
+      }
+      const Z=(x,y,z,r,d,m,hole=0)=>spindle(2,x,y,z,r,d,m,hole);
+      const Y=(x,y,z,r,d,m,hole=0)=>spindle(1,x,y,z,r,d,m,hole);
+      const X=(x,y,z,r,d,m,hole=0)=>spindle(0,x,y,z,r,d,m,hole);
+      // A round-ended bar, also used for continuous bent tubing and cables.
+      function bar(a,b,r,m) {
+        const [x,y,z]=a, [u,v,l]=b, dx=u-x,dy=v-y,dz=l-z;
+        const len=dx*dx+dy*dy+dz*dz || 1;
+        fill(min(x,u)-r,max(x,u)+r,min(y,v)-r,max(y,v)+r,min(z,l)-r,max(z,l)+r,(i,j,k)=>{
+          const t=clamp(((i-x)*dx+(j-y)*dy+(k-z)*dz)/len,0,1);
+          if((i-x-dx*t)**2+(j-y-dy*t)**2+(k-z-dz*t)**2<=r*r) return pigment(m,i,j,k);
+        });
+      }
+      function line(points,r,c) {
+        for(let i=1;i<points.length;i++) bar(points[i-1],points[i],r,c);
+      }
+      function bolts(x,y,z,r,k,rad,c,angle=0) {
+        around(k,angle,(u,v)=>Z(x+r*u,y+r*v,z,rad,2,c));
+      }
+      return {fill,box,oval,X,Y,Z,bar,line,bolts};
+    }
+    function around(k,phase,fn) {
+      for(let i=0;i<k;i++) {
+        const a=phase+i*tau/k;
+        fn(cos(a),sin(a),i,a);
+      }
+    }
+    const stripe=(x,y,z)=>floor((x-z*.85+100)/7)%2 ? coal : yellow;
+
+    // Porcelain bells are separate skirts with a brass cable lug on the top.
+    function bushing({Z},x,y,z,r,skirts) {
+      Z(x,y,z,r+1,3,brass);
+      Z(x,y,z+3,r*.54,skirts*4+1,putty);
+      for(let k=0;k<skirts;k++) {
+        Z(x,y,z+3+k*4,r,2,cream);
+        Z(x,y,z+5+k*4,r*.71,1,cream);
+      }
+      Z(x,y,z+3+skirts*4,r*.39,3,gold);
+    }
+    function gauge({Y,bar},x,y,z,r,lean) {
+      Y(x,y,z,r,4,iron);
+      Y(x,y+3,z,r,4,brass,r-1.7);
+      Y(x,y+3,z,r-1.4,3,cream);
+      bar([x,y+6,z],[x+lean*r,y+6,z+r*.49],1.05,red);
+      Y(x,y+6,z,1.3,2,steel);
+    }
+
+    // Snow power station
+    stack('snow-hut','Boiler hut',92,74,78,[paint('Winter watch',sea,snow,[amber,light])],
+      'A heated bay window, a roof light and a cowl peep out from the drifts.',
+      ({box,oval,fill,Y,Z,bar,line})=>{
+        box(0,-3,0,77,52,7,iron,3);
+        box(0,-3,5,76,51,41,sea,4);
+        for(let z=9;z<45;z+=6) box(0,-3,z,77,52,5,teal,2);
+        for(const x of [-35,35]) {
+          box(x,-3,4,5,54,41,sea,2);
+          for(const y of [-27,21]) {
+            box(x,y,5,6,6,39,iron,1);
+            for(const z of [8,37]) box(x,y,z,7,7,3,brass);
+          }
+          // Side windows with deep zinc sills.
+          box(x,-5,18,10,27,20,cream,2);
+          box(x,-5,20,11,23,16,iron,2);
+          for(const y of [-13,-5,3]) box(x,y,22,12,6,12,amber);
+          for(const y of [-9,-1]) box(x,y,21,13,2,14,iron);
+          box(x,-5,17,14,28,3,zinc);
+        }
+        box(0,-3,5,78,53,4,iron,1);
+        box(-12,24,15,39,8,24,iron,3);
+        box(-12,26,17,37,7,21,cream,2);
+        for(const x of [-23,-12,-1]) {
+          box(x,29,18,10,3,17,bark);
+          box(x,30,19,8,2,10,amber);
+          box(x,30,30,8,2,4,light);
+        }
+        box(-12,27,14,42,12,3,sea,2);
+        for(const x of [-18,-7]) box(x,31,18,2,2,17,bark);
+        box(-12,31,29,34,2,2,bark);
+        for(const x of [-29,-17,-6,5]) Z(x,32,16,1.2,2,brass);
+        oval(-20,31,17,10,2.8,1.6,snow);
+        for(let x=-27;x<6;x+=5) box(x,24,7,3,5,7,steel);
+        box(20,24,4,21,6,35,cream,3);
+        box(20,26,5,17,5,32,iron,3);
+        box(20,28,6,15,3,30,vermilion,2);
+        Y(20,29,27,6,2,brass);
+        Y(20,30,27,4.2,2,light);
+        for(const z of [11,30]) box(26,30,z,3,2,3,steel);
+        box(16,30,16,4,3,2,gold);
+        box(20,28,0,25,18,3,steel,2);
+        box(20,27,3,22,13,3,zinc,2);
+        for(const x of [11,29]) box(x,28,5,2,9,2,brass);
+        // Rolled fascia on the low-pitched roof, overlaid by a deep snow cap.
+        const pitch=y=>43+min(9,3*floor((35-abs(y+3))/4));
+        fill(-45,45,-36,31,39,66,(x,y,z)=>{
+          const d=contour(x,y,-44,44,-35,30,5),a=z-pitch(y);
+          if(d<0 && a>=-3 && a<1) return iron;
+          if(d<-4 && a<-3) return sea;
+          if(d<.2 && a>=1 && a<4) return red;
+          if(d<.6 && a>=4 && a<7) return frost;
+          if(d<1.7 && a>=6 && a<10-max(0,d+2)**2*.24) return snow;
+        });
+        for(const [x,r] of [[-37,5],[-28,6],[-13,8],[3,4],[26,5],[34,7]]) {
+          oval(x,26,54,r+2,5.3,4,snow);
+          oval(x,29,49,r,3.6,3.5,snow);
+          bar([x,30,49],[x,31,48-r],1.2,frost);
+        }
+        // Staggered drifts leave the raised sash of the skylight exposed.
+        for(const [x,y,z,a,b] of [[-6,-18,61,21,9],[20,-15,61,15,9],[-32,10,61,10,8],[17,18,61,16,5]])
+          oval(x,y,z,a,b,3.2,snow);
+        // A raised copper curb keeps the roof light above the snow line.
+        box(5,4,58,31,20,7,sea,3);
+        box(5,4,64,31,20,3,brass,2);
+        box(5,4,66,27,16,2,iron);
+        for(const x of [-4,5,14]) for(const y of [0,8])
+          box(x,y,67,7,6,2,amber,1.2);
+        for(const x of [-9,19]) box(x,4,66,2,21,3,gold);
+        box(5,4,68,27,2,2,brass);
+        for(const x of [-8,18]) for(const y of [-4,12]) Z(x,y,67,1.2,2,zinc);
+        line([[32,-18,60],[32,-18,65],[32,-2,65],[30,0,65],[21,0,65]],1.65,copper);
+        for(const y of [-14,-7]) box(32,y,61,6,3,6,iron);
+        Z(-26,-8,57,12,7,iron);
+        Z(-26,-8,63,10,3,copper);
+        Z(-26,-8,66,8,7,amber);
+        around(8,0,(u,v)=>Z(-26+8*u,-8+8*v,65,1.35,8,steel));
+        Z(-26,-8,69,9,1,iron);
+        Z(-26,-8,73,12,2,red);
+        oval(-26,-8,74,10,10,3.4,vermilion);
+        oval(-29,-10,76,6,6,1.7,snow);
+        line([[36,-14,7],[41,-14,9],[41,11,9],[41,13,19],[37,13,21]],1.9,copper);
+        for(const x of [-31,-7,34]) oval(x,23,1,9,6,3.7,snow);
+      });
+
+    stack('snow-transformer','Frost transformer',70,56,70,[paint('Deep sea enamel',teal,cream)],
+      'Snow collects between the bushings. A braided lead loops down to a porcelain tap.',
+      M=>{
+        const {box,Z,oval,line}=M;
+        for(const x of [-20,20]) box(x,0,0,10,50,6,steel,2);
+        box(0,-2,4,56,42,39,sea,5);
+        for(const z of [6,40]) box(0,-2,z,60,46,4,iron,2);
+        for(const x of [-23,-18,-13,-8,-3,2,7]) {
+          box(x,20,10,3,13,29,teal,1.5);
+          box(x,-22,10,3,10,29,teal,1.5);
+        }
+        for(const x of [-29,29]) {
+          for(const y of [-16,-10,-4,2,8,14]) box(x,y,11,10,3,26,steel);
+          for(const z of [12,34]) box(x,0,z,6,34,3,zinc);
+        }
+        box(18,21,11,17,10,25,steel,3);
+        box(18,25,13,14,4,21,brass,2);
+        for(let z=16;z<=23;z+=3) box(18,27,z,10,2,2,iron);
+        box(18,26,28,8,4,3,cream);
+        box(18,27,26,3,2,5,red);
+        for(const x of [-23,-13,-3,7]) box(x,23,36,3,8,4,zinc);
+        for(const z of [11,35]) box(-8,24,z,35,3,2,brass);
+        box(0,-2,43,61,47,3,brass,3);
+        box(0,-2,46,62,48,4,frost,4);
+        box(-2,-2,48,60,47,4,snow,4);
+        oval(-14,20,49,15,5,4,snow);
+        oval(21,-11,50,10,12,3,snow);
+        oval(-25,-6,50,8,13,3,snow);
+        oval(13,16,50,12,7,3,snow);
+        for(const x of [-21,-1,19]) {
+          Z(x,-9,51,8,2,iron);
+          bushing(M,x,-9,52,5.6,3);
+        }
+        bushing(M,-13,11,52,4.8,2);
+        bushing(M,7,11,52,4.8,2);
+        line([[19,-9,68],[24,-6,68],[29,4,64],[30,12,55],[28,15,48],[22,18,44]],1.7,iron);
+        line([[-21,-9,68],[-25,-4,66],[-25,7,62],[-13,11,64]],1.3,copper);
+        for(const x of [-24,-9,1]) oval(x,22,46,2.5,2,5,frost);
+      });
+
+    stack('snow-pine','Drift fir',60,60,96,[paint('Snow and needles',sea,snow)],
+      'Four uneven whorls of boughs bow beneath the snow.',({Z,fill,oval})=>{
+        Z(0,0,0,6.3,35,bark);
+        for(const [z,r,h,k,phase] of [[11,29,30,9,.2],[29,25,29,8,.56],[46,20,28,7,.1],[61,14,34,6,.65]]) {
+          fill(-30,30,-30,30,z,z+h,(x,y,l)=>{
+            const t=(l-z)/h, drift=max(0,(l-55)/40);
+            const u=x-3*drift*drift,v=y+2*drift,a=atan2(v,u)+phase;
+            const wave=cos(a*k+.62*t), lobe=(1+wave)/2;
+            const edge=1-.15*(1-lobe)**1.6+.034*cos(a*3+1.1);
+            const d=hypot(u,v)/(r*edge);
+            const skirt=.14-.12*lobe+.025*cos(a*4);
+            // Broad stepped pads of snow, cut back at each hanging branch tip
+            // to expose the needles underneath.
+            const crown=1-.70*d**.82+.05*d*cos(3*a+.8);
+            if(d>1 || t<skirt*d || t>crown) return;
+            const lip=.225-.115*lobe+.046*cos(a*3);
+            if(d<.9+.055*cos(a*3) && t>lip+.055 && t>crown-.32) return snow;
+            if(d<.94 && t>lip && t>crown-.36) return frost;
+            return sea;
+          });
+          // Soft caps on the tips interrupt the harder facets of each tier.
+          around(k,-phase,(u,v,i)=>{
+            if(i%3===1) return;
+            const d=r*(.77+.045*cos(i*2));
+            oval(u*d,v*d,z+round(h*(.40+.035*cos(i*1.1))),r*.18,r*.18,3.25,snow);
+          });
+        }
+        oval(3,-2,92,2.7,2.7,3.3,snow);
+      });
+
+    stack('snow-ice','Icebound pipe',50,40,44,[paint('Rime and rust',frost,copper)],
+      'Leaning ice prisms have split the collar of an old water main.',({oval,fill,Y,Z})=>{
+        function prism(cx,cy,r,h,dx,dy,phase) {
+          fill(-25,25,-20,20,0,h,(x,y,z)=>{
+            const t=z/h, u=x-cx-dx*t, v=y-cy-dy*t, a=atan2(v,u)+phase;
+            const s=cos(a-round(a*6/tau)*tau/6)*hypot(u,v)/r;
+            const cut=.77+.11*u/r-.04*v/r;
+            if(s<1 && t<cut+(1-s)*.24) {
+              if(t>cut-.075) return snow;
+              if(s>.85 && cos(6*a)<-.54) return snow;
+              return frost;
+            }
+          });
+        }
+        prism(-7,-6,8,43,-8,-3,.1);
+        prism(5,-9,7.3,34,9,-3,.45);
+        prism(-16,3,6,25,-2,4,.15);
+        prism(-4,5,6.4,22,4,3,.35);
+        Z(12,1,0,8,12,rust);
+        oval(12,1,11,8,8,8,copper);
+        Y(12,1,11,8,14,copper,5.5);
+        Y(12,7,11,5.7,6,coal);
+        Y(12,11,11,10,5,rust,5.6);
+        Y(12,16,11,8,2,zinc,5.5);
+        around(6,0,(x,z)=>Y(12+8*x,15,11+8*z,1.35,2,brass));
+        oval(12,6,19,8,10,3,snow);
+        oval(6,15,17,2.1,1.8,4.3,frost);
+        for(const [x,y,r] of [[-13,11,9],[-4,11,8],[6,12,8],[17,-4,8],[-16,-8,9]])
+          oval(x,y,1,r,r*.82,r*.6,snow);
+      });
+
+    stack('snow-pole','Line pole',30,20,100,[paint('Tarred larch',wood,cream)],
+      'Paired timber crossarms, braced in iron, carry five ceramic stacks.',M=>{
+        const {box,Z,Y,bar,line,oval}=M;
+        Z(0,-1,0,5,93,wood);
+        Z(0,-1,0,6,15,bark);
+        for(const z of [12,18,57,80,90]) Z(0,-1,z,5.6,3,steel);
+        for(const z of [58,81]){
+          box(0,3,z,30,6,5,oak,1);
+          for(const x of [-11,11]) {
+            bar([0,3,z-10],[x,3,z],1.45,steel);
+            Y(x,6,z+2,1.3,1,iron);
+            bushing(M,x,3,z+5,3.7,2);
+          }
+          Y(0,6,z+2,1.7,2,gold);
+          oval(0,3,z+5,8,3,1.8,snow);
+        }
+        bushing(M,0,-4,89,3.6,1);
+        line([[-11,3,98],[-13,-4,89],[-10,-7,76],[-3,-5,70]],1.05,iron);
+        for(const z of [32,43,54]) box(-5,0,z,6,3,2,zinc);
+        for(const z of [58,81]) box(0,6,z,7,2,2,brass);
+        Z(0,-1,23,5.2,6,yellow);
+        Z(0,-1,25,5.3,2,iron);
+        line([[11,3,75],[12,3,70],[10,5,65],[5,6,63]],1.05,copper);
+      });
+
+    // Underground waterways. Four cage uprights leave the centre of the glass clear.
+    function lantern({Z,oval},x,y,z) {
+      Z(x,y,z,7,3,iron);
+      Z(x,y,z+2,6,2,brass);
+      oval(x,y,z+11,5.7,5.7,9,light);
+      Z(x,y,z+6,5.6,10,light);
+      around(4,PI/4,(u,v)=>Z(x+6.1*u,y+6.1*v,z+3,1.15,16,iron));
+      Z(x,y,z+10,6.7,1,brass,5.5);
+      Z(x,y,z+18,7.7,2,brass);
+      Z(x,y,z+20,8.25,2,sea);
+      oval(x,y,z+21,7,7,3,teal);
+      Z(x,y,z+23,3,3,gold);
+    }
+    stack('pipe-bend','Leaking elbow',92,60,70,[paint('Oxide and iron',copper,steel)],
+      'A riveted quarter bend, with a packing seam and water spilling from its lip.',
+      ({Z,bolts,fill,bar,oval,line,Y})=>{
+        const cx=-24,cy=-10,R=23,r=15,dx=cos(.14),dy=sin(.14);
+        Z(cx,cy,0,r,25,copper);
+        for(const z of [0,6]) Z(cx,cy,z,20,5,rust);
+        Z(cx,cy,5,19,2,iron);
+        bolts(cx,cy,11,17.5,10,1.8,tin);
+        Z(cx,cy,17,16.2,3,brass);
+        // In the vertical plane of the bend, turn a circular section about a
+        // remote axis. The casting is hollow beyond the tangent.
+        // Sweep the outlet around a second bend towards the quay.
+        const ax=cx+R*dx-40*dy,ay=cy+R*dy+40*dx;
+        const ex=cos(.68),ey=sin(.68),bx=ax+40*ey,by=ay-40*ex;
+        fill(-46,46,-30,30,23,69,(x,y,z)=>{
+          const u=(x-cx)*dx+(y-cy)*dy, v=(y-cy)*dx-(x-cx)*dy;
+          if(u<R) {
+            const a=atan2(z-23,R-u), d=hypot(hypot(u-R,z-23)-R,v);
+            if(d<=r+1.1 && abs(a-.91)<.055) return rust;
+            if(d<=r) return ((a<.46 && v>11 && z>27) || (a>1.36 && v< -12))?rust:copper;
+          } else {
+            const s=(x-bx)*ex+(y-by)*ey;
+            const d=hypot(z-46,s<0?hypot(x-ax,y-ay)-40:(y-by)*ex-(x-bx)*ey);
+            if(s>17) return;
+            if(s< -15 && d<r) return coal;
+            if(d<11.2) return z<=38 && s<16 ? teal : undefined;
+            if(d<13.1) return coal;
+            if(s>13 && d<=15.4) return tin;
+            if(s>=3 && s<=13 && d<=19.8) return between(s,7,8.2)?iron:rust;
+            if(s<13 && d<r) return copper;
+            if(u<29 && d<=16.8) return brass;
+            if(s> -3 && s<.2 && d<=16.4) return rust;
+          }
+        });
+        function end(s,v,h) {return [bx+ex*s-ey*v,by+ey*s+ex*v,46+h];}
+        around(10,.18,(u,v)=>bar(end(2,u*17,v*17),end(14,u*17,v*17),1.95,brass));
+        const [a,b]=end(16,4,0);
+        line([end(14,2,-8),end(17,3,-10),[a+1,b,32],[a+1,b,25]],1.8,teal);
+        oval(a+1,b,24,2.4,2.4,3,teal);
+        oval(a+1,b,13,1.95,1.95,3,teal);
+        // A tapped inspection plug on the outer shoulder.
+        Y(-16,2,38,7,6,rust);
+        Y(-16,8,38,5,2,brass);
+        Y(-16,10,38,3,2,zinc);
+        Y(-16,12,38,1.9,1,gold);
+      });
+
+    stack('pipe-buttress','Lock buttress',76,56,100,[paint('Moss and clinker',stone,moss,[light])],
+      'At the top of the ladder an old watch light marks the coping.',M=>{
+        const {box,oval,bar,line,Y,Z}=M;
+        box(0,-9,0,59,32,91,stone,2);
+        for(let row=0;row<10;row++){
+          const z=row*9,b=36-floor(row/2)*2,front=18-floor(row/2)*3,
+                pitch=18,offset=(row%2)*9;
+          box(0,(front-25)/2,z,b*2-3,front+23,9,stone);
+          for(let i=-3;i<3;i++){
+            const l=max(-b,pitch*i+offset),r=min(b,pitch*(i+1)+offset);
+            if(r-l<3) continue;
+            const c=[granite,stone,granite,stone,stone,granite][(i+row*5+12)%6];
+            box((l+r)/2,(front-25)/2,z,r-l,front+25,8,c,1.55);
+          }
+          for(const side of [-1,1]) {
+            const x=side*(b-7),end=24-floor(row/2)*4;
+            box(x,(end-26)/2,z,14,end+26,8,row%3===0?rust:copper,1.7);
+            if(row%2) box(x,(end-26)/2,z+7,15,end+27,2,stone,1);
+          }
+        }
+        box(0,-9,89,62,37,4,steel,2);
+        box(0,-8,93,66,39,4,stone,2);
+        for(const x of [-22,0,22]) box(x,-8,95,21,39,4,granite,2);
+        // Two old iron cramps tie the coping stones together.
+        for(const x of [-11,11]) {
+          box(x,-3,98,10,3,2,steel);
+          for(const u of [-4,4]) box(x+u,-3,98,2,5,2,iron);
+        }
+        for(const x of [17,26]) {
+          bar([x,-5,98],[x,-15,98],1.5,iron);
+          Z(x,-5,98,1.7,2,brass);
+        }
+        for(const [x,y,a,b] of [[-21,-15,11,9],[21,3,10,8],[-8,-16,10,8],[12,-7,7,6],[-26,4,6,7]])
+          oval(x,y,98,a,b,1.95,moss);
+        for(const [x,z,s] of [[-23,86,9],[23,90,11],[29,87,6],[-28,30,8],[27,14,7],[-11,91,6]]) {
+          const y=z>60?9:z>20?20:24;
+          oval(x,y,z,s,3,4,moss);
+          for(let i=-1;i<=1;i++) oval(x+i*4,y,z-4,2.2,2,5+3*cos(i+z),moss);
+        }
+        // Lean the ladder back against the narrowing masonry, curving both
+        // stiles over the cap. Each rung stands proud of its attachment cleat.
+        for(const x of [-17,-2]) {
+          line([[x,24,0],[x,14,91],[x,12,97],[x,7,98],[x,4,95]],1.8,iron);
+          for(const z of [10,43,79]) {
+            const y=24-z*.11;
+            bar([x,y-12,z],[x,y,z],2,steel);
+            Y(x,y,z,2.4,3,brass);
+          }
+        }
+        for(let z=5;z<93;z+=8) bar([-17,24-z*.11,z],[-2,24-z*.11,z],1.52,tin);
+        line([[16,6,81],[16,19,81],[16,19,75]],2.1,iron);
+        line([[16,9,54],[16,19,54],[16,19,58]],2,iron);
+        lantern(M,16,19,56);
+      });
+
+    stack('pipe-valve','Sluice valve',40,36,48,[paint('Red handwheel',vermilion,brass)],
+      'A cast five-spoke wheel and a little pressure gauge.',M=>{
+        const {Z,Y,bar,fill,bolts}=M;
+        Z(0,-3,0,12,25,copper);
+        Z(0,-3,0,15,5,rust);
+        bolts(0,-3,5,13,8,1.35,zinc);
+        Z(0,-3,16,14,3,brass);
+        Z(0,-3,20,10,5,steel);
+        Z(0,-3,25,6,5,brass);
+        Y(0,-4,19,7,15,iron);
+        Y(0,9,19,5,6,brass);
+        fill(-19,19,11,18,0,38,(x,y,z)=>{
+          if(hypot(hypot(x,z-19)-15.1,y-14.5)<2.87) return vermilion;
+        });
+        around(5,PI/2,(u,v)=>bar([0,13,19],[u*15,14,19+v*15],1.96,vermilion));
+        Y(0,12,19,5,4,vermilion);
+        Y(0,16,19,2.8,2,gold);
+        bar([0,-3,23],[-7,-3,36],2,brass);
+        gauge(M,-8,-7,39,8.6,-.44);
+      });
+
+    stack('pipe-grate','Glow pump',50,44,24,[paint('Algae lamp',sea,green,[green])],
+      'Slotted armour protects the green pump chamber.',({box,Z})=>{
+        for(const x of [-18,18]) box(x,0,0,9,43,6,iron,2);
+        box(0,0,4,46,38,15,sea,4);
+        box(0,0,15,49,41,5,steel,3);
+        box(0,0,19,39,32,3,iron,3);
+        box(0,0,21,33,26,1,green);
+        for(let x=-15;x<=15;x+=6) box(x,0,21,2,29,3,zinc,1);
+        box(0,0,22,39,3,2,iron);
+        for(const x of [-21,21]) for(const y of [-16,16]) Z(x,y,20,1.8,2,brass);
+        box(0,19,6,30,2,8,iron);
+        for(let x=-12;x<=12;x+=4) box(x,20,8,2,2,4,green);
+        for(const x of [-19,19]) box(x,18,4,5,6,12,brass);
+      });
+
+    stack('pipe-lamp','Tunnel light',22,22,60,[paint('Butter glass',brass,light,[light])],
+      'A brass-caged lamp sits clear of its bent bracket.',M=>{
+        const {Z,line,bolts}=M;
+        Z(0,-2,0,8,4,iron);
+        Z(0,-2,2,8.3,1,brass);
+        bolts(0,-2,4,6,4,1.4,brass,.75);
+        Z(0,-2,4,5,6,steel);
+        line([[0,-2,6],[0,-4,20],[0,-7,28],[0,-7,55],[0,-3,57],[0,3,57]],2.1,sea);
+        Z(0,-3,13,3.3,3,brass);
+        Z(0,-4,19,3.3,2,zinc);
+        line([[0,-7,24],[0,3,30],[0,3,34]],2,brass);
+        lantern(M,0,3,32);
+      });
+
+    // Gear factory. A tooth is a short trapezoid lying tangent to the rim.
+    function gearFace(x,y,r,n,phase) {
+      const a=atan2(y,x)-phase, d=hypot(x,y), t=a-round(a*n/tau)*tau/n;
+      const along=d*cos(t)/r,across=abs(d*sin(t))/r;
+      return d<r*.84 || (along<.993 && across<(1.65-2.5*(along-.84))/n);
+    }
+    stack('gear-wheel','Tide wheel',110,36,110,[paint('Gunmetal and bronze',zinc,brass)],
+      'Six curved webs carry the wheel above a split bearing and two splayed feet.',
+      ({box,Y,fill,bar,Z})=>{
+        fill(-55,55,-11,7,1,109,(x,y,z)=>{
+          const h=z-55,r=hypot(x,h),a=atan2(h,x),d=abs(y+2);
+          if(r>38 && gearFace(x,h,54.7,18,.09)) {
+            if(d<=5) return r<43?brass:steel;
+            if(d<8 && r>39 && r<45) return zinc;
+          }
+          const t=a+.24+r*.013, side=r*abs(sin(t-round(t*6/tau)*tau/6));
+          if(r<=40 && side<5.9-.077*r) {
+            if(d<3) return brass;
+            if(d<4.3 && side<1.65) return gold;
+          }
+        });
+        for(const y of [-11,5]) Y(0,y,55,40.5,2,brass,38);
+        around(18,.09,(u,v,i)=>{
+          for(const y of [-12,6]) Y(42*u,y,55+42*v,1.85,3,i%3?tin:gold);
+        });
+        Y(0,-12,55,15,20,iron);
+        Y(0,-13,55,12,22,brass);
+        // The forward and rear A-frames straddle the gear.
+        for(const y of [-14,11]) {
+          for(const s of [-1,1]) {
+            bar([s*26,y,6],[s*6,y,52],4,sea);
+            bar([s*22,y,6],[s*5,y,50],2.3,teal);
+          }
+          box(0,y,3,62,7,7,iron,2);
+          box(0,y,44,28,7,14,sea,3);
+          box(0,y,56,28,7,4,teal,1.5);
+        }
+        for(const x of [-26,26]) {
+          box(x,0,0,17,36,5,steel,1);
+          box(x,0,5,12,35,4,sea,1);
+          for(const y of [-13,12]) Z(x,y,9,2,2,gold);
+        }
+        Y(0,-18,55,8,36,zinc);
+        Y(0,14,55,6,4,gold);
+        Y(0,16,55,3,2,iron);
+        for(const x of [-10,10]) box(x,11,57,4,6,4,brass);
+        for(const x of [-10,10]) Y(x,14,51,1.9,3,gold);
+        for(const s of [-1,1]) {
+          for(const z of [13,27,41]) Y(s*(26-(z-6)*.435),14,z,1.65,3,brass);
+          box(s*26,0,3,13,34,2,zinc);
+        }
+      });
+
+    stack('gear-press','Drop forge',84,70,96,[paint('Workshop green',sea,yellow,[scarlet])],
+      'Twin guide posts, an oil line and a striped upper die under a warning lamp.',
+      ({box,oval,Z,Y,line,bolts})=>{
+        for(const x of [-30,30]) box(x,0,0,19,68,8,iron,2);
+        box(0,0,5,81,61,12,sea,4);
+        box(0,0,15,83,64,5,zinc,2);
+        box(0,0,20,43,38,3,iron,2);
+        box(0,0,23,34,29,3,tin,1);
+        for(const x of [-11,11]) box(x,0,25,2,29,1,zinc);
+        for(const x of [-29,29]){
+          box(x,-14,17,17,25,55,sea,3);
+          box(x,-25,22,10,8,47,teal,2);
+          for(const z of [29,36,43,50]) box(x,-13,z,19,18,3,iron,1.5);
+          Z(x,12,19,5.4,49,tin);
+          for(const z of [19,60]) {
+            Z(x,12,z,7.6,6,steel);
+            Z(x,12,z+2,8,2,brass);
+          }
+          box(x,-4,65,21,48,10,teal,3);
+          for(const y of [-25,25]) Z(x,y,20,2.3,2,brass);
+        }
+        Z(0,0,50,10.4,20,tin);
+        Z(0,0,59,14,5,brass);
+        box(0,0,53,43,42,9,steel,2);
+        box(0,0,51,45,44,10,stripe,1);
+        box(0,0,46,34,33,5,iron,1);
+        box(0,0,45,30,32,2,zinc,1);
+        box(0,-3,65,82,54,17,sea,5);
+        box(0,-3,79,83,56,5,teal,3);
+        box(0,24,67,46,4,12,cream,2);
+        box(0,26,69,41,3,8,iron,2);
+        for(let x=-17;x<19;x+=5) box(x,28,69,2,2,8,zinc);
+        for(const x of [-32,32]) for(const z of [70,77]) Y(x,23,z,2,3,brass);
+        Z(0,-4,83,18,4,iron);
+        Z(0,-4,87,14,4,brass);
+        Z(0,-4,91,10,2,steel);
+        Z(0,-4,93,6,2,zinc);
+        box(0,-4,94,7,2,1,iron);
+        for(const x of [13,18,23]) box(x,-18,83,2,12,2,sea);
+        bolts(0,-4,87,16,8,1.5,tin);
+        for(const x of [-26,26]) for(const y of [-21,10]) Z(x,y,84,3,2,zinc);
+        line([[-33,-8,82],[-33,-8,89],[-27,-8,92],[-17,-8,92],[-12,-8,88]],2.4,copper);
+        Z(30,6,84,6,4,iron);
+        Z(30,6,88,4.4,5,scarlet);
+        oval(30,6,92,4.4,4.4,3.7,scarlet);
+        box(28,31,8,12,5,8,steel,1);
+        for(const x of [25,31]) Y(x,33,12,2,2,x===25?vermilion:yellow);
+        for(const x of [-31,-22,-13]) box(x,31,8,5,2,5,iron);
+      });
+
+    stack('gear-desk','Winch controls',46,34,40,[paint('Ferry enamel',teal,cream,[green,scarlet,light])],
+      'Two brass dials and ball-handled levers sit above an enamel locker.',
+      ({box,bar,oval,Y,Z})=>{
+        for(const x of [-15,15]) box(x,0,0,8,29,5,iron);
+        box(0,-1,3,39,27,16,sea,3);
+        box(0,12,6,32,3,10,teal,2);
+        for(const x of [-11,-7,-3]) box(x,14,8,2,2,6,iron);
+        Y(10,12,11,1.6,4,gold);
+        box(0,0,17,46,33,4,steel,2);
+        box(0,0,20,44,31,3,putty,2);
+        // Upright dial bodies with proud bezels avoid subpixel hands on a slope.
+        box(0,-9,21,44,14,18,sea,2);
+        box(0,-3,22,40,6,16,iron,2);
+        for(const x of [-11,3]) {
+          Y(x,-2,30,6.5,5,gold);
+          Y(x,0,30,5.1,3,cream);
+          const d=x<0?-1:1;
+          bar([x,3,29],[x+2.6*d,3,33],1.08,red);
+          Y(x,3,29,1.2,1,steel);
+        }
+        for(const [z,c] of [[35,scarlet],[30,light],[25,green]])
+          Y(14,0,z,1.85,3,c);
+        for(const x of [-15,-10,-5,0,5,10,15]) box(x,-9,38,2,8,2,iron);
+        for(const x of [-15,-7]) {
+          box(x,9,22,5,11,2,iron);
+          const y=x===-15?9:14;
+          bar([x,9,23],[x,y,29],1.25,zinc);
+          oval(x,y,30,2.8,2.8,2.8,x===-15?vermilion:yellow);
+        }
+        for(const x of [4,9,14]) {
+          Z(x,9,23,2.2,2,iron);
+          Z(x,9,25,1.8,2,x===14?green:vermilion);
+        }
+      });
+
+    stack('gear-bin','Salvage bin',48,40,32,[paint('Marine red',red,brass)],
+      'Loose bronze gears and two coiled springs in a pressed steel bin.',
+      ({box,fill,line,Y})=>{
+        box(0,0,0,42,34,4,iron,2);
+        box(0,0,3,45,37,16,red,3);
+        box(0,0,16,46,38,4,iron,2);
+        box(0,0,18,48,40,3,vermilion,2);
+        box(0,0,19,42,34,2,coal,2);
+        for(const x of [-18,18]) {
+          box(x,0,2,4,39,16,steel);
+          for(const z of [5,14]) Y(x,19,z,1.35,1,tin);
+        }
+        box(0,19,10,14,2,5,iron,2);
+        box(0,19,14,17,2,2,zinc);
+        function cog(x,y,z,r,k,c,slope) {
+          fill(x-r,x+r,y-r,y+r,z-5,z+8,(u,v,l)=>{
+            const a=u-x,b=v-y,h=l-z-b*slope,d=hypot(a,b);
+            const angle=atan2(b,a)-.22, theta=angle-round(angle*k/tau)*tau/k;
+            const tooth=d*cos(theta)<r && d*abs(sin(theta))<r*1.32/k;
+            if(d<r*.30 || (d>r*.72 && !tooth)) return;
+            if(h<=3) return c;
+            if(d<r*.46 && h<=5) return brass;
+          });
+        }
+        cog(-9,4,23,12.6,8,gold,0);
+        cog(9,7,22,8.2,7,zinc,.1);
+        cog(10,-8,23,9.1,7,copper,-.12);
+        for(const [cx,cy,z] of [[-10,-10,25],[16,3,26]]) {
+          const points=[];
+          for(let i=0;i<=54;i++){
+            const a=i*tau/12,d=(i-27)*.3;
+            points.push(cx<0?[cx+d,cy+3*cos(a),z+3*sin(a)]:[cx+3*cos(a),cy+d,z+3*sin(a)]);
+          }
+          line(points,1.14,tin);
+        }
+      });
+
+    stack('gear-duct','Extractor',60,40,80,[paint('Galvanised steel',zinc,teal)],
+      'A curved flue with swept fan blades behind a bolted cowling.',
+      ({box,fill,X,Y,Z})=>{
+        box(0,-5,0,48,30,6,iron,2);
+        box(0,-6,4,41,25,40,zinc,3);
+        for(const z of [7,29]) box(0,-6,z,46,28,4,steel,2);
+        for(const x of [-16,16]) box(x,7,10,3,3,19,tin);
+        for(let z=13;z<28;z+=4) box(0,7,z,22,3,2,steel);
+        for(const x of [-19,19]) Z(x,6,6,2.1,2,brass);
+        // Filleted backswept elbow leads to a circular cowl.
+        fill(-24,24,-20,12,32,77,(x,y,z)=>{
+          if(abs(x)<22 && hypot(min(0,y-7),z-47)<=26 &&
+              (y<8 || z<69)) return abs(x)>19?steel:zinc;
+          if(z<49 && abs(x)<20 && y<7) return zinc;
+        });
+        Y(0,-7,55,24,16,sea);
+        for(const y of [-4,2]) Y(0,y,55,24.6,2,teal,22);
+        Y(0,8,55,24.8,1,brass,22);
+        Y(0,6,55,24.5,5,teal);
+        Y(0,11,55,23,5,steel,19.5);
+        Y(0,11,55,20,2,coal);
+        Y(0,15,55,22,3,tin,20);
+        fill(-20,20,13,17,35,75,(x,y,z)=>{
+          const h=z-55,r=hypot(x,h),a=atan2(h,x)+r*.049;
+          const t=a-round(a*5/tau)*tau/5;
+          if(r<18.6 && abs(t)<.31 && y<=16.5+t*2) return cream;
+        });
+        Y(0,12,55,6.5,6,yellow);
+        Y(0,18,55,3.6,2,iron);
+        around(8,0,(u,v)=>Y(22.4*u,14,55+22.4*v,1.48,3,brass));
+        for(const x of [-25,25]) {
+          box(x,0,45,6,16,19,sea,2);
+          for(const z of [49,57]) X(x-4,0,z,2.1,8,brass);
+        }
+      });
+
+    // Furnace bay. Each chain link is swept round an oblong path, seen
+    // alternately edge-on and face-on.
+    function link({line},x,y,z,width,height,wire,angle,c) {
+      const points=[];
+      around(20,0,(u,v)=>{
+        const lift=(v>=0?1:-1)*(height-width);
+        points.push([x+width*u*cos(angle),y+width*u*sin(angle),z+width*v+lift]);
+      });
+      line([...points,points[0]],wire,c);
+    }
+    stack('melt-crucible','Pouring cradle',88,76,84,[paint('Fireclay',rust,fire,[fire,amber,light])],
+      'A bellied ladle hangs by its ears. One rivulet has frozen along the spout.',
+      M=>{
+        const {box,Z,X,Y,oval,bar,fill,line}=M;
+        for(const s of [-1,1]){
+          const x=s*37;
+          box(x,-3,0,14,62,6,steel,2);
+          for(const y of [-27,20]) {
+            Z(x,y,6,2.5,2,brass);
+            bar([x,y,5],[x,-14,75],3.7,iron);
+          }
+          box(x,-13,58,10,14,22,steel,2);
+          Y(x,-8,72,4,4,brass);
+          bar([x,-15,63],[x-s*15,-15,78],2.6,steel);
+          bar([x,-17,76],[x,6,76],3,brass);
+          X(x-5,4,75,5,10,iron);
+          for(let i=0;i<4;i++) link(M,s*33,4,70-i*7,3.3,5.4,1.45,i%2?1.36:.16,i%2?zinc:brass);
+        }
+        box(0,-16,75,85,10,9,steel,2);
+        box(0,-16,77,65,12,4,iron);
+        for(const x of [-29,-17,17,29]) Y(x,-10,79,1.8,2,brass);
+        box(0,-16,75,15,14,9,ochre,2);
+        for(const x of [-5,5]) box(x,-16,76,2,15,8,gold);
+        // Tapered refractory bowl with a recessed pool and a flared rolled rim.
+        fill(-30,30,-25,34,12,61,(x,y,z)=>{
+          const r=hypot(x,y-4),q=z-12;
+          const radius=16+7*min(1,sqrt(q/13))+.105*q;
+          if(r>radius) return;
+          if(z<52) return z<16?iron:rust;
+          if(r>23.6) return copper;
+          if(z<=56) {
+            const a=atan2(y-4,x),swirl=r+2*sin(3*a+r*.3)+1.6*cos(a*2-r*.2);
+            return swirl>20?fire:swirl<9 || between(swirl,14,16)?light:amber;
+          }
+        });
+        for(const [r,z] of [[24,20],[27,39],[29,55]]) {
+          Z(0,4,z,r,4,iron,r-3.5);
+          Z(0,4,z+3,r+.3,2,brass,r-3.5);
+          around(12,.12,(u,v)=>oval(u*r,4+v*r,z+1,1.6,1.6,1.6,zinc));
+        }
+        Z(0,4,60,29,3,steel,23.6);
+        around(12,.14,(u,v)=>Z(u*26.5,4+v*26.5,62,1.45,2,brass));
+        for(const x of [-14,-6,16]){
+          const y=sqrt(26*26-x*x)+4;
+          bar([x,y-1.6,23],[x,y,38],1.9,copper);
+        }
+        X(-35,4,44,5.5,70,steel);
+        for(const x of [-32,32]) {
+          box(x,4,41,6,14,8,brass,2);
+          Y(x,11,45,3,2,iron);
+        }
+        box(7,30,53,14,13,8,copper,2);
+        box(7,29,58,10,15,4,fire,2);
+        line([[6,21,56],[6,27,61],[7,35,61],[7,35,53],[8,34,49],[8,32,42]],2.12,amber);
+        oval(8,32,40,3.3,3,4.7,fire);
+        oval(8,32,40,2,2.8,3.2,amber);
+      });
+
+    stack('melt-stack','Kiln chimney',60,60,120,[paint('Banded brick',copper,iron,[fire,amber,light])],
+      'Corbelled brickwork and iron hoops enclose a white-hot flue.',
+      ({Z,fill,oval,Y,bar,bolts})=>{
+        Z(0,0,0,29.5,7,stone);
+        Z(0,0,7,28,4,iron);
+        const radius=z=>27-floor((z-10)/16);
+        fill(-29,29,-29,29,10,109,(x,y,z)=>{
+          const row=floor((z-10)/7),r=radius(z),d=hypot(x,y);
+          if(d>r || d<15) return;
+          const t=(atan2(y,x)/tau+.5)*11+row*.5,br=floor(t);
+          const seam=(z-10)%7===6 || t-br<.092;
+          if(seam && d>r-1.65) return;
+          if(seam) return stone;
+          return (br+row*3)%3===0?rust:copper;
+        });
+        for(const z of [11,38,68,96]) {
+          const r=radius(z)+1.7;
+          Z(0,0,z,r,5,iron,r-5);
+          Z(0,0,z+4,r+.35,1,zinc,r-4);
+          around(10,.3,(u,v)=>oval(r*u,r*v,z+2,1.9,1.9,1.6,brass));
+        }
+        Z(0,0,100,23,5,rust,15);
+        Z(0,0,105,25,4,steel,15);
+        Z(0,0,109,26,6,rust,15);
+        Z(0,0,114,27,4,iron,15);
+        Z(0,0,118,25,2,rust,15);
+        Z(0,0,110,16,4,amber);
+        Z(0,0,113,10,2,light);
+        Z(0,0,113,16,6,fire,14.6);
+        bolts(0,0,118,22,10,1.55,gold,.3);
+        // Iron firebox grille with arched crown.
+        Y(0,22,24,13,6,iron);
+        Y(0,28,24,11,2,rust,8);
+        Y(0,26,24,8.5,2,fire);
+        for(const x of [-5,0,5]) bar([x,28,17],[x,28,31],1.38,steel);
+        for(const x of [-9,9]) Y(x,28,24,1.35,2,brass);
+        for(let i=0;i<7;i++){
+          const z=i*11+19,x=-radius(z);
+          bar([x+3,-5,z],[x-2,-5,z],1.25,zinc);
+          bar([x+3,5,z],[x-2,5,z],1.25,zinc);
+          bar([x-2,-5,z],[x-2,5,z],1.25,steel);
+        }
+      });
+
+    stack('melt-slag','Split clinker',56,44,36,[paint('Cooling slag',coal,fire,[fire,amber])],
+      'Fissures in the clinker expose the hot seam underneath.',({fill})=>{
+        // A warped Voronoi crust. Cut the seams below the facets and expose
+        // the molten core only in the narrow channels left between them.
+        const lumps=[[-8,-5,15,13,35],[9,-6,14,14,23],[13,8,14,11,15],
+                     [-5,8,13,13,21],[-19,5,9,9,13],[22,-7,6,8,10]];
+        const seeds=[[-12,-4,32],[0,-6,32],[-13,7,24],[4,5,22],[14,-6,21],
+                     [-21,4,14],[-5,12,12],[9,14,9],[22,8,14],[19,-13,7],
+                     [-8,-16,13],[11,-9,6],[0,1,4],[-15,10,2]];
+        fill(-28,28,-22,22,0,35,(x,y,z)=>{
+          let depth=-99;
+          for(const [a,b,u,v,h] of lumps) {
+            const i=abs((x-a+.11*z)/u),j=abs((y-b)/v);
+            const k=max(i,j,.72*i+.76*j);
+            depth=max(depth,min((1-k-.14*z/h)*u,h-z-k*h*.31+.17*(x-a)));
+          }
+          if(depth<0) return;
+          let first=1e4,second=1e4,index;
+          for(let i=0;i<seeds.length;i++) {
+            const [a,b,c]=seeds[i];
+            const d=(x+.8*sin(y*.6+z*.19)-a)**2+(y+.65*cos(z*.46+x*.3)-b)**2+(z-c)**2;
+            if(d<first){second=first;first=d;index=i;}
+            else if(d<second) second=d;
+          }
+          const gap=sqrt(second)-sqrt(first);
+          if(gap<1.85) return depth<.88?undefined:gap<.6?amber:fire;
+          if(depth<.53 && gap<2.8) return;
+          return index%3===1?iron:coal;
+        });
+      });
+
+    stack('melt-ingots','Billet stack',50,36,26,[paint('Fresh pour',iron,fire,[fire,amber])],
+      'Tapered cast bars lie crosswise, with two still hot on the top course.',
+      ({fill})=>{
+        function billet(x,y,z,side,w,d,c) {
+          fill(-25,25,-18,18,z,z+5,(i,j,k)=>{
+            const u=abs(i-x),v=abs(j-y),t=k-z;
+            const a=(side?v:u)-w/2,b=(side?u:v)-d/2;
+            if(max(a,b,(a+b+1.5)*.64)<-.23*t) {
+              if(c===fire && t===5 && max(a,b)<-2.45) return amber;
+              return c;
+            }
+          });
+        }
+        for(const y of [-12,0,12]) billet(y===0?-1:1,y,0,false,48,10,steel);
+        for(const x of [-18,-6,6,18]) billet(x,x<0?-1:1,6,true,34,10,iron);
+        for(const y of [-11,0,11]) billet(y===0?2:-1,y,12,false,44,9,zinc);
+        for(const x of [-12,0,12]) billet(x,x===0?-2:2,18,true,27,10,x===-12?steel:fire);
+      });
+
+    stack('melt-chain','Ladle hook',24,24,92,[paint('Hoist steel',iron,yellow)],
+      'A heavy swivel hook hangs from alternating forged links.',M=>{
+        const {Z,Y,box,line,bar}=M;
+        Z(-4,-3,0,7.8,5,iron);
+        Z(-6,-6,5,4.4,81,iron);
+        for(const z of [6,15,73,81]) Z(-6,-6,z,5.8,3,z===15?ochre:steel);
+        box(0,-4,81,21,12,8,ochre,2);
+        for(const x of [-7,5]) Z(x,-5,89,2.2,2,steel);
+        box(5,1,83,9,14,5,yellow,2);
+        Y(4,2,83,6,6,iron);
+        Y(4,8,83,3,2,brass);
+        for(let i=0;i<6;i++) link(M,4,6,75-i*9,3.55,6,1.5,i%2?1.4:.1,i%2?zinc:tin);
+        Z(4,6,22,4.2,6,ochre);
+        Z(4,6,24,4.5,2,yellow);
+        line([[4,6,22],[4,6,19],[8,6,15],[8,6,11],[5,6,8],[0,6,8],[-3,6,11]],2.35,gold);
+        bar([-3,6,11],[-4,6,16],1.73,gold);
+      });
+
+    // Shared floor hazards
+    stack('jet','Jet nozzle',22,22,14,
+      [paint('Quiet',iron,zinc),paint('About to blow',iron,fire,[fire])],
+      'The warning paint lights the bore and the slots below its collar.',
+      ({Z,bolts},p)=>{
+        Z(0,0,0,11,4,steel);
+        Z(0,0,4,9,2,iron);
+        bolts(0,0,4,9,6,1.25,brass);
+        Z(0,0,6,7,4,p.glow.length?fire:coal);
+        around(6,0,(u,v)=>Z(6.6*u,6.6*v,6,1.35,4,iron));
+        Z(0,0,10,9,2,brass,5.5);
+        Z(0,0,12,8,2,tin,5.5);
+        around(6,0,(u,v)=>Z(6.7*u,6.7*v,13,1,1,steel));
+        Z(0,0,9,5.7,2,p.glow.length?fire:coal);
+        if(!p.glow.length) for(const x of [-3,0,3]) Z(x,0,10,1,1,steel);
+      });
+
+    stack('flame','Flame jet',26,26,60,[paint('Full burn',amber,fire,[white,light,amber,fire])],
+      'Four frames, twelve per second. The tongues twist around a hot central jet.',
+      ({fill,oval},p,f)=>{
+        const phase=f*PI/2;
+        fill(-13,13,-13,13,0,59,(x,y,z)=>{
+          const t=z/59, w=phase-z*.155, u=x-3.2*sin(w)*t,v=y-2.6*cos(w)*t;
+          const r=hypot(u,v),a=atan2(v,u),wave=cos(a*3-w+.45*sin(t*7));
+          const length=55+4*sin(phase+.6);
+          const width=(5.4+4.4*sin(min(1,z/16)*PI/2))*(1-(z/length)**1.46);
+          const shoulder=max(1.22,width+(1.5*wave+sin(w*1.7))*(1-t));
+          let shell=z<length && r<shoulder;
+          // Three curling tongues break away at different heights.
+          for(let i=0;i<3;i++){
+            const b=i*tau/3+.21*sin(phase), k=(z-10)/(31+11*sin(phase+i*2.1));
+            if(k<0 || k>1) continue;
+            const d=7.8+2.5*sin(k*2.9),a=b+.29*sin(k*5-phase);
+            if(hypot(x-d*cos(a),y-d*sin(a))<max(1.18,3.4*(1-k*k))) shell=true;
+          }
+          if(!shell) return;
+          const heat=z+2.45*(r-width)+5.8*sin(3*a-z*.1+phase)+2.5*cos(5*a+w);
+          return heat<13?white:heat<25?light:heat<37?amber:fire;
+        });
+        oval(8*cos(phase),7*sin(phase),53+f,1.42,1.42,2.5,amber);
+      },12);
+
+    stack('spark','Arc jet',26,26,60,[paint('Arc flash',arc,white,[arc,white])],
+      'Four frames, fifteen per second. The discharge forks around a white leader.',
+      ({line,oval},p,f)=>{
+        const strokes=[
+          [0,-5,3,-7,5,1,8,-3,2], [1,6,-2,7,-4,8,-1,-6,4],
+          [-1,-6,6,1,8,-7,3,0,-4],[0,5,-6,1,-7,0,8,-2,1]
+        ];
+        const path=strokes[f].map((x,i)=>[x,4*sin(i*2.4+f*1.6),[0,9,14,21,29,33,43,50,59][i]]);
+        line(path,1.64,arc);
+        for(const i of [2,6]){
+          const [x,y,z]=path[i],s=(x>0?1:-1),d=i===6?1:-1;
+          line([[x,y,z],[s*10,y-1,z+4*d],[s*8,y-2,z+7*d],[s*11,y-3,z+11*d]],1.07,arc);
+        }
+        line(path.map(([x,y,z])=>[x,y+.95,z]),.94,white);
+        for(const i of [1,5,7]) {
+          const [x,y,z]=path[i];
+          oval(x,y+1,z,2.1,2.1,2.15,white);
+        }
+      },15);
+
+    stack('steam','Steam jet',30,30,56,[paint('Condensation',snow,frost)],
+      'Four frames, ten per second. Condensation rolls up into a crown of puffs.',
+      ({oval,Z},p,f)=>{
+        const phase=f*PI/2;
+        Z(0,0,0,3.6,7,frost);
+        for(let i=0;i<7;i++){
+          const z=4+i*6+f*1.5, t=z/50,r=3.6+t*7.9,a=i*2.3+phase*.25;
+          const x=sin(z*.22-phase)*t*4,y=cos(z*.17-phase)*t*3;
+          oval(x,y,z,r*.88,r*.88,r*1.15,snow);
+          oval(x+r*.68*cos(a),y+r*.68*sin(a),z+1,r*.62,r*.62,r*.71,i%3?frost:snow);
+          oval(x-r*.56*cos(a),y-r*.56*sin(a),z-1,r*.49,r*.49,r*.6,snow);
+        }
+        oval(2*sin(phase),2*cos(phase),47+2*sin(phase),8,8,6.8,snow);
+        oval(8*cos(phase),7*sin(phase),42,6.5,6.5,6,snow);
+        oval(8,0,26+3*f,4.9,4.9,5,snow);
+        oval(-6,3,18+3*f,4.2,4.2,5.2,snow);
+        oval(-8*cos(phase),-8*sin(phase),38,5.4,5.4,5.4,frost);
+      },10);
+
+    stack('stamp','Falling stamp',72,56,70,[paint('Safety yellow',steel,yellow)],
+      'A short piston drives a bolted hammer with a striped skirt.',
+      ({box,Z,Y,bolts})=>{
+        box(0,0,0,63,47,6,iron,2);
+        box(0,0,5,71,55,5,zinc,2);
+        box(0,0,9,70,54,12,(x,y,z)=>stripe(abs(x)>33?y:x,y,z),2);
+        box(0,0,21,72,56,4,iron,2);
+        box(0,0,24,66,50,8,steel,3);
+        box(0,0,31,58,44,4,zinc,2);
+        for(const x of [-26,26]) for(const y of [-17,17]) {
+          Z(x,y,34,3.8,2,iron);
+          Z(x,y,36,2.3,2,brass);
+        }
+        for(const x of [-27,-18,18,27]) Y(x,25,27,1.6,2,brass);
+        Z(0,0,35,21,5,iron);
+        bolts(0,0,40,18.4,10,1.8,tin);
+        Z(0,0,40,15,5,brass);
+        Z(0,0,45,12,21,tin);
+        Z(0,0,57,13,3,steel);
+        Z(0,0,62,17,6,iron);
+        Z(0,0,68,15,2,zinc);
+        Z(0,0,69,10,1,steel);
+        Z(0,0,69,5,1,brass);
+        Z(0,0,69,2.5,1,iron);
+      });
+
+    return objects;
+  })()
+];
+
+// Device preview, inlined from tools/stack.js for offline viewing.
+const SUN = [-0.56, -0.28, 0.78], TILT = 40;
+const rgb = c => [c >> 16 & 255, c >> 8 & 255, c & 255];
+const join = (r, g, b) => Math.max(0, Math.min(255, Math.round(r))) << 16 | Math.max(0, Math.min(255, Math.round(g))) << 8 | Math.max(0, Math.min(255, Math.round(b)));
+const scale = (c, k) => { const [r, g, b] = rgb(c); return join(r * k, g * k, b * k); };
+// Light is warm and shade is blue, so a turned face changes colour and not only brightness.
+const lit = (c, k) => { const [r, g, b] = rgb(c), d = k - 1; return k >= 1 ? join(r * (1 + d * 1.1) + d * 14, g * (1 + d) + d * 10, b * (1 + d * 0.7)) : join(r * (1 + d * 1.08), g * (1 + d), b * (1 + d * 0.78)); };
+
+// For every voxel that can be seen: which way its surface faces, and how open the space above and around it is.
+function surface(m) {
+  const { w, h, n, vox } = m, N = w * h * n, at = (x, y, z) => x >= 0 && y >= 0 && z >= 0 && x < w && y < h && z < n && vox[(z * h + y) * w + x] >= 0;
+  m.nx = new Int8Array(N); m.ny = new Int8Array(N); m.nz = new Int8Array(N); m.open = new Uint8Array(N); m.skin = new Uint8Array(N);
+  for (let z = 0; z < n; z++) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = (z * h + y) * w + x;
+    if (vox[i] < 0 || (at(x - 1, y, z) && at(x + 1, y, z) && at(x, y - 1, z) && at(x, y + 1, z) && at(x, y, z + 1))) continue;
+    let a = 0, b = 0, c = 0, shut = 0;
+    for (let k = -2; k <= 2; k++) for (let j = -2; j <= 2; j++) for (let l = -2; l <= 2; l++) if (at(x + l, y + j, z + k)) { a -= l; b -= j; c -= k; }
+    // Under an eave or between leaves it is darker: look outward for what stands over it.
+    for (let k = 1; k <= 3; k++) for (const [l, j] of [[0, 0], [k, 0], [-k, 0], [0, k], [0, -k]]) if (at(x + l * 2, y + j * 2, z + k * 3)) shut++;
+    const len = Math.hypot(a, b, c);
+    if (len < 4) { a = b = 0; c = 1; } else { a /= len; b /= len; c /= len; }
+    m.nx[i] = Math.round(a * 100); m.ny[i] = Math.round(b * 100); m.nz[i] = Math.round(c * 100);
+    m.open[i] = Math.max(0, 15 - shut); m.skin[i] = 1;
+  }
+  return m;
+}
+
+const brightness = (nx, ny, nz, open) => { const d = nx * SUN[0] + ny * SUN[1] + nz * SUN[2]; return (0.60 + 0.62 * Math.max(0, d) + 0.10 * Math.max(0, nz)) * (0.72 + 0.28 * open / 15); };
+
+// One view: colours (24 bit, -1 where there is nothing), heights in px above the ground, and the ground shadow.
+// `turn` is clockwise in radians. 0 shows the sheet as it was drawn: its bottom edge, the front, toward the viewer.
+function bake(m, turn, o = {}) {
+  const tilt = (o.tilt || TILT) * Math.PI / 180, squash = Math.sin(tilt), rise = Math.cos(tilt), { w, h, n, vox } = m;
+  const reach = Math.ceil(Math.hypot(w, h) / 2) + 2, L = reach + 3, up = Math.ceil(reach * squash + n * rise) + 3, down = Math.ceil(reach * squash) + 3;
+  const W = L * 2, H = up + down, col = new Int32Array(W * H).fill(-1), alt = new Uint8Array(W * H);
+  const c = Math.cos(turn), s = Math.sin(turn), lean = o.lean || 0;
+  const sun = [SUN[0] * c + SUN[1] * s, -SUN[0] * s + SUN[1] * c];      // the sun as the model sees it
+  const x2 = new Float64Array(W);
+  for (let z = 0; z < n; z++) {
+    const bend = Math.round(lean * (z / n) ** 1.6), oy = up - Math.round(z * rise);
+    for (let y = Math.max(0, oy - Math.ceil(reach * squash)); y <= Math.min(H - 1, oy + Math.ceil(reach * squash)); y++) {
+      const ey = (y + 0.5 - oy) / squash;
+      for (let x = 3; x < W - 3; x++) {
+        const ex = x + 0.5 - L - bend, ix = Math.floor(ex * c + ey * s + w / 2), iy = Math.floor(-ex * s + ey * c + h / 2);
+        if (ix < 0 || iy < 0 || ix >= w || iy >= h) continue;
+        const i = (z * h + iy) * w + ix, v = vox[i];
+        if (v < 0) continue;
+        const p = y * W + x;
+        alt[p] = Math.min(250, z);
+        if (m.glow.has(v)) { col[p] = v; continue; }
+        const d = (m.nx[i] * sun[0] + m.ny[i] * sun[1] + m.nz[i] * SUN[2]) / 100;
+        col[p] = lit(v, (0.60 + 0.62 * Math.max(0, d) + 0.10 * Math.max(0, m.nz[i] / 100)) * (0.72 + 0.28 * m.open[i] / 15));
+      }
+    }
+  }
+  // A dark line round the whole thing, and a thin shade where one part stands in front of another.
+  const out = col.slice(), z2 = alt.slice();
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+    const i = y * W + x;
+    if (col[i] >= 0) {
+      if (o.outline === false || m.glow.has(col[i])) continue;
+      let near = 0; for (const k of [i - 1, i + 1, i - W]) if (col[k] >= 0 && alt[k] > alt[i] + 7) near = 1;
+      if (near) out[i] = scale(col[i], 0.66);
+    } else if (o.outline !== false) {
+      let low = 999, from = -1; for (const k of [i - 1, i + 1, i - W, i + W]) if (col[k] >= 0 && alt[k] < low) { low = alt[k]; from = col[k]; }
+      if (from >= 0) { out[i] = m.glow.has(from) ? scale(from, 0.45) : scale(from, 0.34); z2[i] = low; }
+    }
+  }
+  return { W, H, left: L, up, col: out, alt: z2, squash, rise };
+}
+
+// Where the sun does not reach the ground: calls put(x, y) in ground px (not squashed) from the middle of the object.
+function cast(m, turn, put) {
+  const c = Math.cos(turn), s = Math.sin(turn), seen = new Set();
+  for (let z = 0; z < m.n; z++) for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) {
+    if (!m.skin[(z * m.h + y) * m.w + x]) continue;
+    const a = x + 0.5 - m.w / 2, b = y + 0.5 - m.h / 2, gx = Math.round(a * c - b * s - z * SUN[0] / SUN[2]), gy = Math.round(a * s + b * c - z * SUN[1] / SUN[2]), key = (gy + 999) * 4096 + gx + 999;
+    if (!seen.has(key)) { seen.add(key); put(gx, gy, z); }
+  }
+}
+
+const $ = id => document.getElementById(id), view=$('view'), ctx=view.getContext('2d');
+const state={spin:false,turn:15};
+let model,obj,animation;
+function setObject(index) {
+  obj=OBJECTS[index];
+  W=obj.w; H=obj.h; COUNT=obj.count; VIEW=obj.view;
+  view.width=view.height=VIEW;
+  Array.from($('objects').children).forEach((el,i)=>el.setAttribute('aria-pressed',i===index));
+  $('paints').replaceChildren();
+  obj.paints.forEach((p,i)=>{
+    const el=document.createElement('button');
+    el.className='swatch';
+    el.title=p.name; el.setAttribute('aria-label',p.name);
+    el.style.background=p.trim?'linear-gradient(135deg,rgb('+p.a+') 50%,rgb('+p.trim+') 50%)':'rgb('+p.a+')';
+    el.onclick=()=>paint(i);
+    $('paints').append(el);
+  });
+  paint(0);
+}
+function paint(i) {
+  clearInterval(animation);
+  const p=obj.paints[i], s=obj.build(p), sheet=$('sheet'), scale=obj.sheetScale;
+  $('paintLabel').textContent=p.name;
+  Array.from($('paints').children).forEach((el,j)=>el.setAttribute('aria-pressed',j===i));
+  sheet.width=s.width; sheet.height=s.height;
+  sheet.style.width=sheet.width*scale+'px'; sheet.style.height=sheet.height*scale+'px';
+  sheet.getContext('2d').putImageData(new ImageData(s.data,s.width,s.height),0,0);
+  $('ticks').style.gridTemplateColumns='repeat('+COUNT+','+(W*scale)+'px)';
+  $('ticks').replaceChildren(...Array.from({length:COUNT},(_,z)=>{
+    const d=document.createElement('div'); d.textContent=z; return d;
+  }));
+  $('sheetHint').textContent=COUNT+' slices of '+W+' × '+H+' px, from bottom to top. '+obj.note;
+  const models=(s.frames || [s]).map(frame=>{
+    const vox=new Int32Array(W*H*COUNT).fill(-1);
+    for(let z=0;z<COUNT;z++) for(let y=0;y<H;y++) for(let x=0;x<W;x++){
+      const j=(y*frame.width+z*W+x)*4;
+      if(frame.data[j+3]) vox[(z*H+y)*W+x]=join(frame.data[j],frame.data[j+1],frame.data[j+2]);
+    }
+    return surface({vox,w:W,h:H,n:COUNT,glow:new Set(s.emissive.map(c=>join(...c)))});
+  });
+  model=models[0];
+  let current=0;
+  if(s.frames) animation=setInterval(()=>{
+    current=(current+1)%models.length;
+    model=models[current];
+    const frame=s.frames[current];
+    sheet.getContext("2d").putImageData(new ImageData(frame.data,frame.width,frame.height),0,0);
+    render();
+  },1000/s.fps);
+  render();
+}
+function render() {
+  const t=state.turn*Math.PI/180, f=bake(model,t), night=$('night').checked;
+  const px=ctx.createImageData(VIEW,VIEW), ground=new Int32Array(VIEW*VIEW);
+  const ox=VIEW/2-4, oy=Math.round(VIEW/2+COUNT*.37);
+  for(let j=0;j<ground.length;j++) {
+    const x=j%VIEW, y=Math.floor(j/VIEW);
+    ground[j]=((x+y*2)%23===0 && (x*3+y)%5<2)?0x787472:((x*3+y*7)%13<3?0x686669:0x6d6b6c);
+  }
+  const shadow=new Set();
+  cast(model,t,(x,y)=>shadow.add((oy+Math.round(y*f.squash))*VIEW+x+ox));
+  for(const k of shadow) ground[k]=lit(ground[k],.55);
+  let l=VIEW,r=0,top=VIEW,bot=0;
+  for(let y=0;y<f.H;y++) for(let x=0;x<f.W;x++){
+    const c=f.col[y*f.W+x], X=ox+x-f.left,Y=oy+y-f.up;
+    if(c<0) continue;
+    ground[Y*VIEW+X]=c;
+    l=min(l,X);r=max(r,X);top=min(top,Y);bot=max(bot,Y);
+  }
+  ground.forEach((c,j)=>{
+    const dark=night&&!model.glow.has(c), [r,g,b]=rgb(c);
+    const i=j*4;
+    px.data[i]=dark ? Math.floor(r*.30) : r;
+    px.data[i+1]=dark ? Math.floor(g*.36) : g;
+    px.data[i+2]=dark ? Math.floor(b*.52) : b;
+    px.data[i+3]=255;
+  });
+  ctx.putImageData(px,0,0);
+  $('readout').textContent=(r-l+1)+' × '+(bot-top+1)+' px · Heading '+(Math.round(state.turn)+180)%360+'°';
+  $('turn').value=Math.round(state.turn)%360;
+  $('turnOut').textContent=$('turn').value+'°';
+}
+let last=0,request=0;
+function tick(now) {
+  if (!state.spin) return;
+  state.turn=(state.turn+min(100,now-last)*.024)%360;
+  last=now; render(); request=requestAnimationFrame(tick);
+}
+function setSpin(on) {
+  state.spin=on; $('spin').setAttribute('aria-pressed',on);
+  cancelAnimationFrame(request);
+  if(on) {last=performance.now();request=requestAnimationFrame(tick);}
+}
+$('spin').onclick=()=>setSpin(!state.spin);
+$('reset').onclick=()=>{setSpin(false);state.turn=0;$('night').checked=false;render();};
+$('turn').oninput=e=>{setSpin(false);state.turn=+e.target.value;render();};
+$('night').onchange=render;
+
+var stage = $("stage"), dragging = false, lastX = 0;
+stage.addEventListener("pointerdown", function (e) {
+  dragging = true; lastX = e.clientX; setSpin(false);
+  try { stage.setPointerCapture(e.pointerId); } catch (err) {}
+});
+stage.addEventListener("pointermove", function (e) {
+  if (!dragging) return;
+  state.turn = ((state.turn + (e.clientX - lastX) * 0.8) % 360 + 360) % 360;
+  lastX = e.clientX;
+  render();
+});
+function endDrag() { dragging = false; }
+stage.addEventListener("pointerup", endDrag);
+stage.addEventListener("pointercancel", endDrag);
+stage.addEventListener("keydown", function (e) {
+  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+  e.preventDefault();
+  setSpin(false);
+  state.turn = ((state.turn + (e.key === "ArrowRight" ? 5 : -5)) % 360 + 360) % 360;
+  render();
+});
+
+OBJECTS.forEach(function (o, i) {
+  var b = document.createElement("button");
+  b.type = "button";
+  b.id = "object-" + o.id;
+  b.textContent = o.name;
+  b.addEventListener("click", function () { setObject(i); });
+  $("objects").appendChild(b);
+});
+
+setObject(0);
+</script>
+</body>
+</html>

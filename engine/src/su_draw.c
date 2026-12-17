@@ -27,7 +27,7 @@ static su_view view_now(void) {
     su_v = (su_view){ 0, 0 };
     int x = su_px(su_cam.x) - su_cam.ax * 2, y = su_py(su_cam.y, z) - su_cam.ay * 2;
     if (su_cam.shake > 0) { unsigned h = su_ticks() * 2654435761u; x += (int)((h >> 20) % (unsigned)(su_cam.shake * 2 + 1)) - su_cam.shake; y += (int)((h >> 8 & 4095) % (unsigned)(su_cam.shake * 2 + 1)) - su_cam.shake; }
-    return (su_view){ su_clamp(x, 0, su_p.vw - SU_PX_W), su_clamp(y, 0, su_p.vh - SU_PX_H) };
+    return (su_view){ su_clamp(x, su_p.left, su_p.left + su_p.vw - SU_PX_W), su_clamp(y, 0, su_p.vh - SU_PX_H) };
 }
 
 bool su_project(fx x, fx y, int alt, int *sx, int *sy) {
@@ -267,7 +267,7 @@ void SU_HOT su_scan(int row, int rows, uint16_t *out) {
     for (int y = row; y < row + rows; y++, out += SU_PX_W) {
         const uint8_t *a = grid[y >> 3], *b = a + GRID_W, *in = su_fb[y];
         const int k = y & 7, p = (y + shown_v.y) & 3;
-        if (aimed) su_fetch(su_p.map + (early_v.y + y) * su_p.vw + early_v.x, SU_PX_W);
+        if (aimed) su_fetch(su_p.map + su_strip_row(early_v.y + y, 1) * su_p.vw + early_v.x, SU_PX_W);
         uint32_t *o = (uint32_t *)(void *)out;
         int left = a[0] * (8 - k) + b[0] * k;                           // eight times the light at this column
         for (int g = 0; g < GRID_W - 1; g++, in += 8, o += 4) {

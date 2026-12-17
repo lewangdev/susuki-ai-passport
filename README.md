@@ -55,8 +55,11 @@ Games are built in Chinese by default. Put `SU_LANG=en` before a command for the
 | [template](games/template/game.c) | The smallest whole game, about 70 lines. Find four stone lanterns in a meadow at dusk, with the buttons or by tilting |
 | [night-post](games/night-post/game.c) | Night Post. Deliver six letters by van between afternoon and midnight, with hills, traffic, a best result, settings and tilt steering |
 | [maple-lantern](games/maple-lantern/game.c) | Maple Lantern. A small RPG of a minute or two: talk to the elder, fight bandits, light stone lamps and duel the Shadow Chief. A coding agent made it by following the one-sentence steps |
+| [rivet-coast](games/rivet-coast/game.c) | Rivet Coast. A run-and-gun in eight levels: jump gaps, lie under beams, repair wrecked turrets so that they fight for you, and beat eight big machines. About 11 minutes from end to end |
 
 ![Maple Lantern: the title, the village, a fight, a lamp, the duel and dawn](docs/maple-lantern-en.png)
+
+![Rivet Coast: the title and five of its boss fights](docs/rivet-coast-en.png)
 
 In Night Post the van drives by itself. Motion models steer by tilt from the start: hold still for a moment, then tilt left or right. The small marker at the bottom shows how far the wheel is turned. To use the buttons, change Steer to Keys in Settings: UP turns left and DOWN turns right, as seen from the van. Either way, hold OK to brake, and keep holding once the van has stopped to pause. Settings opens from the title and from the pause menu. Hold OK to leave it.
 
