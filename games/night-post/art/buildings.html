@@ -1,0 +1,1224 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Night Post · Hillside buildings</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#202e31;--paper:#faf6e9;--rule:#c8c5b5;--red:#bd392c;--dim:#5d6a67;--mono:ui-monospace,Menlo,Consolas,monospace}
+body{margin:0;background:#ede9d9;color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+main{max-width:1100px;margin:auto;padding:30px 28px}
+header,.row,nav,#variants,#turns,.modes{display:flex;align-items:center;gap:8px}
+header,.row{justify-content:space-between}
+header{padding-bottom:18px;border-bottom:2px solid var(--ink);margin-bottom:19px}
+.brand{display:flex;gap:13px;align-items:center}
+svg{width:48px;color:var(--red)}
+h1,h2,p{margin:0}
+h1{font:900 24px/1.1 system-ui,sans-serif;letter-spacing:-1px}
+h2{font-size:28px;letter-spacing:-1px}
+small,.tag,label,output,#meta{font:600 12px/1.5 var(--mono);letter-spacing:.045em}
+small,.tag,label{color:var(--dim);text-transform:uppercase;letter-spacing:.12em}
+.tag{color:var(--red)}
+button,a{font:inherit;color:inherit;cursor:pointer}
+button{background:transparent;border:1px solid var(--rule);padding:8px 14px;border-radius:4px;font-weight:550}
+button:hover{border-color:var(--ink);background:#e8e4d7}
+button[aria-pressed=true]{color:var(--paper);background:var(--ink);border-color:var(--ink)}
+button:focus-visible,a:focus-visible,canvas:focus-visible{outline:3px solid #e17435;outline-offset:2px}
+nav{flex-wrap:wrap;margin-bottom:18px}
+nav button{flex:auto;white-space:nowrap}
+nav button[aria-pressed=true]{background:var(--red);border-color:var(--red)}
+article{display:grid;grid-template-columns:minmax(0,1fr) 330px;border:1px solid var(--rule);background:var(--paper);border-radius:7px;overflow:hidden}
+.stage{position:relative;min-width:0;display:grid;align-content:center;background:#648048}
+canvas{display:block;image-rendering:pixelated}
+#scene{width:100%;touch-action:pan-y;cursor:grab}
+#scene:active{cursor:grabbing}
+#angle{position:absolute;top:17px;left:18px;background:#172827df;color:#fff4d2;padding:4px 10px;border-radius:3px;pointer-events:none}
+aside{padding:22px 23px 18px;display:flex;flex-direction:column;gap:16px}
+#meta{font-weight:400;color:var(--dim);letter-spacing:0}
+#variants{margin-top:7px;flex-direction:column;align-items:stretch;gap:4px}
+#variants button{display:flex;align-items:center;gap:10px;text-align:left;font-size:14px;padding:6px 10px}
+.chip{width:22px;height:16px;border-radius:2px;box-shadow:inset 0 0 0 1px #fff4}
+.inspect{border-top:1px dashed var(--rule);padding-top:14px;margin-top:auto}
+#wedge{height:106px;display:grid;place-items:center;margin:7px 0;background:repeating-conic-gradient(#e5dfcd 0 25%,#f2eddc 0 50%) 0/12px 12px;border-radius:3px}
+input{width:100%;margin:3px 0;accent-color:var(--red);cursor:pointer}
+#turns{display:grid;grid-template-columns:repeat(8,1fr);margin:12px 0 19px}
+#turns button{padding:0;overflow:hidden;background:var(--paper);font:500 12px/2 var(--mono)}
+#turns canvas{width:100%}
+#turns button[aria-pressed=true]{background:var(--ink);box-shadow:0 0 0 2px var(--ink)}
+details{padding:14px 0;border-top:1px solid var(--rule)}
+summary{cursor:pointer;font-weight:600}
+.scroll{overflow:auto;padding:8px 0}
+a{font:600 13px var(--mono);color:var(--red)}
+@media(max-width:820px){main{padding:18px 14px}article{display:block}aside{display:grid;grid-template-columns:1fr 1fr;align-items:start}.inspect{grid-area:1/2/3/3;border:0;padding:0;margin:0}#turns{grid-template-columns:repeat(4,1fr)}nav button{font-size:14px;padding:7px}.stage{min-height:0}}
+@media(max-width:540px){aside{display:flex;padding:16px;gap:9px}aside>div{width:100%}.brand svg{width:32px}h1{font-size:20px}.tag{font-size:10px}.modes button{padding:6px 9px;font-size:13px}h2{font-size:22px}#angle{top:8px;left:8px}#variants{flex-flow:row wrap}#variants button{font-size:12px}#wedge{height:98px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="brand">
+    <svg viewBox="0 0 26 24" aria-hidden="true" shape-rendering="crispEdges">
+      <path fill="currentColor" d="M0 5h5V3h5V1h6v2h5v2h5v17H0z"/>
+      <path fill="#fff3d5" d="M3 8h20v11H3z"/>
+      <path fill="currentColor" d="M3 8h3v2h3v2h3v2h2v-2h3v-2h3V8h3v2h-2v2h-3v2h-3v2h-4v-2H8v-2H5v-2H3z"/>
+    </svg>
+    <div><div class="tag">Night Post</div><h1>Hillside buildings</h1></div>
+  </div>
+  <div class="modes"><button id="day">Day</button><button id="night">Night</button></div>
+</header>
+<nav id="objects" aria-label="Building"></nav>
+<article>
+  <div class="stage">
+    <canvas id="scene" width="240" height="184" tabindex="0" aria-label="Building preview. Drag or use left and right arrow keys to turn."></canvas>
+    <output id="angle"></output>
+  </div>
+  <aside>
+    <div><h2 id="title"></h2><div id="meta"></div></div>
+    <div><small>Paint</small><div id="variants"></div></div>
+    <div class="inspect">
+      <div class="row"><label for="depth">Slice</label><output for="depth" id="level"></output></div>
+      <div id="wedge"><canvas id="section" aria-label="Current horizontal slice"></canvas></div>
+      <input id="depth" type="range" min="0" step="1">
+    </div>
+  </aside>
+</article>
+<div id="turns" role="group" aria-label="Heading"></div>
+<details>
+  <summary>Full slice sheet</summary>
+  <div class="scroll"><canvas id="sheet" aria-label="All slices from the ground up"></canvas></div>
+  <div class="row"><small>Ground to roof · left to right</small><a id="download">Save PNG ↓</a></div>
+</details>
+</main>
+<script>
+"use strict";
+//CORE-START
+var W = 12, H = 12, COUNT = 9, VIEW = 64;
+var HEIGHT = null;   // optional per-pixel height buffer (slice index + 1), filled by drawSlice for lightStack
+var ZBASE = 0;       // added to the height drawSlice writes: the slice a moving part starts at
+
+function makeSheet(w, h, count) {
+  var data = new Uint8ClampedArray(w * count * h * 4);
+  function set(z, x, y, c) {
+    if (x < 0 || y < 0 || x >= w || y >= h || z < 0 || z >= count) return;
+    var i = (y * w * count + z * w + x) * 4;
+    data[i] = c[0]; data[i + 1] = c[1]; data[i + 2] = c[2]; data[i + 3] = 255;
+  }
+  function rect(z, x0, y0, x1, y1, c) {
+    for (var y = y0; y <= y1; y++) for (var x = x0; x <= x1; x++) set(z, x, y, c);
+  }
+  // rectangle with chamfered corners of size r
+  function rr(z, x0, y0, x1, y1, r, c) {
+    for (var y = y0; y <= y1; y++) for (var x = x0; x <= x1; x++) {
+      var cx = Math.min(x - x0, x1 - x), cy = Math.min(y - y0, y1 - y);
+      if (cx + cy < r) continue;
+      set(z, x, y, c);
+    }
+  }
+  return { data: data, width: w * count, height: h, set: set, rect: rect, rr: rr };
+}
+function hash(a, b, c) {                                                          // 0..99, stable
+  var n = Math.imul(a + 1, 73856093) ^ Math.imul(b + 1, 19349663) ^ Math.imul(c + 1, 83492791);
+  n = Math.imul(n ^ (n >>> 13), 1274126177);
+  return ((n ^ (n >>> 16)) >>> 0) % 100;
+}
+// All modelling coordinates are relative to the ground pivot. Integer endpoints
+// are inclusive. A half-integer centre keeps paired details mirror symmetric.
+const warm=[255,206,130], lantern=[255,120,84], amber=[255,196,96];
+const cedar=[166,93,52], oak=[206,139,74], beam=[111,60,43], lacquer=[226,57,36],
+  oxblood=[157,47,39], gold=[247,178,65], ivory=[254,234,185], iron=[55,65,81],
+  granite=[134,137,147], ash=[178,173,164], leaf=[70,147,79];
+const {abs, round, floor, ceil, min, max, hypot, sin, cos, PI} = Math;
+const sides=[-1,1], mod=(a,n)=>(a%n+n)%n;
+// Centre overlaps between courses on adjacent rows that both survive
+// the 40-degree ground projection. This keeps the cut edge of each tile visible.
+function course(v) {
+  return [1.5,5.5,9.5,12.5,15.5,19.5,23.5,26.5,29.5,33.5,37.5,40.5,43.5,47.5,51.5].find((_,i)=>v<[3,8,11,14,17,22,25,28,31,36,39,42,45,50,54][i]) || v;
+}
+function workshop(emissive) {
+  const S=makeSheet(W,H,COUNT);
+  S.emissive=emissive;
+  function put(x,y,z,c) {
+    x+=W/2; y+=H/2;
+    if (x<0 || x>=W || y<0 || y>=H || z<0 || z>=COUNT) return;
+    if (c) S.set(z,x,y,c);
+    else S.data[4*(y*S.width+z*W+x)+3]=0;
+  }
+  // Sweep a box or a shaped, material-valued field over an inclusive domain.
+  function box(x0,y0,z0,x1,y1,z1,c,r=0) {
+    const pattern=typeof c==='function';
+    for(let y=ceil(y0);y<=y1;y++) for(let x=ceil(x0);x<=x1;x++) {
+      const d=min(x-x0,x1-x)+min(y-y0,y1-y);
+      if(d<r) continue;
+      for(let z=ceil(z0);z<=z1;z++) {
+        const v=pattern?c(x,y,z):c;
+        if(v!==undefined) put(x,y,z,v);
+      }
+    }
+  }
+  function oval(x,y,z,a,b,h,c) {
+    box(x-a,y-b,z-h,x+a,y+b,z+h,(u,v,w)=>{
+      if(((u-x)/a)**2+((v-y)/b)**2+((w-z)/h)**2<=1)
+        return typeof c==='function'?c(u,v,w):c;
+    });
+  }
+  function pole(x,y,z0,z1,r,c) {
+    const R=typeof r==='function'?max(...Array.from({length:z1-z0+1},(_,k)=>r(k+z0))):r;
+    box(x-R,y-R,z0,x+R,y+R,z1,(u,v,z)=>{
+      if(hypot(u-x,v-y)<=(typeof r==='function'?r(z):r))
+        return typeof c==='function'?c(u,v,z):c;
+    });
+  }
+  function line(a,b,r,c) {
+    const n=ceil(hypot(...a.map((v,i)=>b[i]-v))*1.6)||1;
+    for(let i=0;i<=n;i++) oval(...a.map((v,j)=>v+(b[j]-v)*i/n),r,r,r,c);
+  }
+  // Local facade coordinate u runs across the wall, d runs out of it.
+  function face(side,distance) {
+    return (u0,d0,z0,u1,d1,z1,c)=>{
+      for(let u=u0;u<=u1;u++) for(let d=d0;d<=d1;d++) for(let z=z0;z<=z1;z++) {
+        const v=typeof c==='function'?c(u,d,z):c;
+        if(v===undefined) continue;
+        const t=distance+d;
+        if(side===0) put(u,t-1,z,v);
+        if(side===1) put(t-1,u,z,v);
+        if(side===2) put(u,-t,z,v);
+        if(side===3) put(-t,u,z,v);
+      }
+    };
+  }
+  function footing(a,b,h) {
+    box(-a,-b,0,a-1,b-1,h-1,(x,y,z)=>{
+      const t=abs(x+.5)>a-2?y:x;
+      return mod(t+7*floor(z/4),14)===0?iron:hash(floor((t+7*floor(z/4))/14),0,floor(z/4))<28?ash:granite;
+    },2);
+    box(-a-1,-b-1,h-1,a,b,h,ash,2);
+  }
+  function steps(x,y,width,n) {
+    for(let j=0;j<n;j++) {
+      const w=width-j;
+      box(x-w,y,0,x+w-1,y+4*(n-j)-1,2*j+1,(u,v,z)=>mod(u+6*j,13)===0?granite:ash,1);
+    }
+  }
+  function lamp(x,y,z) {
+    pole(x,y,z,z+15,t=>t===z||t===z+15?2.3:3.3,iron);
+    pole(x,y,z+2,z+13,t=>5.35-.082*(t-z-7.5)**2,(u,v,t)=>[3,8,12].includes(t-z)?lacquer:lantern);
+    pole(x,y,z+16,z+19,1.35,iron);
+  }
+  return {S,put,box,oval,pole,line,face,footing,steps,lamp};
+}
+function boards(u,d,z) {
+  const n=mod(u,5);
+  return n===0?beam:hash(floor(u/5),0,2)<43||hash(u,floor(z/6),3)<9?oak:cedar;
+}
+// Cut a reveal into the wall, set the paper behind a projecting grid and sill.
+function lattice(f,x,w,z,h,col,wood,spacing=6,cross=8) {
+  f(x,-1,z,x+w-1,1,z+h-1,null);
+  f(x,-2,z,x+w-1,-1,z+h-1,col);
+  f(x,0,z,x+w-1,1,z+h-1,(u,d,k)=>{
+    if(mod(u-x+1,spacing)<2||mod(k-z+1,cross)<2) return wood;
+  });
+  for(const a of [x-2,x+w]) f(a,0,z-1,a+1,2,z+h,wood);
+  for(const a of [z-2,z+h]) f(x-3,0,a,x+w+2,3,a+1,wood);
+}
+function planter(m,x,y,z) {
+  m.pole(x,y,z,z+6,t=>3+(t-z)*.31,cedar);
+  m.pole(x,y,z+5,z+6,5.1,oak);
+  for(let i=0;i<7;i++) {
+    const u=x+3.4*cos(i*2.4), v=y+2.9*sin(i*2.4), h=z+8+i%3;
+    m.oval(u,v,h,3,2.3,3.2,leaf);
+    if(i%2===0) m.oval(u,v,h+2.4,1.9,1.8,1.8,i===2?ivory:lacquer);
+  }
+}
+// The lower hip stops at a vertical louvred gable. Above the break
+// the two long pitches continue to the barrel ridge.
+function shopRoof(m,p) {
+  const {box,put,line,face,oval}=m, a=48,b=42;
+  const slope=d=>65+.38*d+.0068*d*d;
+  const height=(x,y)=>slope(min(a-x,b-y))+3*(x/a)**6*(y/b)**4;
+  for(let x=-a;x<a;x++) for(let y=-b;y<b;y++) {
+    const u=abs(x+.5),v=abs(y+.5), end=a-u<b-v, upper=u<=32;
+    const d=upper?b-v:min(a-u,b-v), t=end&&!upper?y:x;
+    const rise=upper?slope(b-course(v)):height(course(u),course(v));
+    const row=floor(d/6), lip=mod(d,6)<1, roll=mod(t+1,6)<2;
+    const tile=hash(floor((t+1)/6),row,1)<23?p.tile2:p.tile;
+    const top=round(rise+(roll?.4:0));
+    const bottom=max(61,round(height(u,v))-5);
+    for(let z=bottom;z<=top;z++) {
+      const gable=upper && z<rise-4 && u>29;
+      put(x,y,z,gable?p.wall:z<=bottom+1?p.wood:lip||roll?p.tile2:tile);
+    }
+  }
+  for(const s of sides) {
+    const f=face(s===1?1:3,32);
+    for(let k=0;k<4;k++) f(-11+k*3,1,77+k*3,10-k*3,2,78+k*3,p.wood);
+    for(const j of sides) {
+      let prev;
+      for(let i=0;i<=17;i++) {
+        const x=47-i,y=41-i, pt=[s*x-.5,j*y-.5,height(x,y)+1];
+        if(prev) line(prev,pt,2.25,p.tile2);
+        prev=pt;
+      }
+      for(let i=0;i<25;i++)
+        line([32*s-.5,i*j-.5,slope(42-i)+1],[32*s-.5,(i+1)*j-.5,slope(41-i)+1],2,p.tile2);
+    }
+    oval(34*s-.5,-.5,95,2.5,3.7,4,p.tile2);
+    oval(36*s-.5,-.5,95,1.4,1.8,1.8,oak);
+    line([-45,s*42-.5,63],[44,s*42-.5,63],1.7,p.tile2);
+  }
+  box(-33,-2,92,32,1,95,p.tile);
+  for(let x=-34;x<34;x+=5) line([x,-.5,95],[x+4,-.5,95],2.6,x%2?p.tile:p.tile2);
+}
+function buildTownhouse(p) {
+  const m=workshop([warm,lantern]), {S,box,face,pole,line,lamp,steps}=m;
+  const wood=p.wood, panel=(u,d,z)=>p.plaster?p.wall:mod(u,5)===0?wood:hash(floor(u/5),0,0)<35?p.board:p.wall;
+  m.footing(39,33,4);
+  box(-39,-33,5,38,32,63,p.wall,1);
+  for(let i=0;i<4;i++) {
+    const a=i%2?33:39,f=face(i,i%2?39:33);
+    f(-a,0,5,a-1,0,62,panel);
+    for(const x of [-a,-a+floor(a*.67),a-floor(a*.67)-3,a-3]) f(x,0,5,x+2,2,62,wood);
+    for(const z of [5,28,37,60]) f(-a,0,z,a-1,2,z+2,wood);
+    if(i===0) {
+      lattice(f,-33,29,10,16,warm,wood,6,8);
+      f(5,-5,5,31,3,28,null);
+      f(5,-6,5,31,-5,28,(u,d,z)=>z>17&&u%6>1&&z<26?warm:panel(u,d,z));
+      for(const x of [3,17,31]) f(x,-5,5,x+2,x===17?-3:3,29,wood);
+      f(6,-4,5,30,3,6,oak);
+      f(2,1,27,34,5,28,oak);
+      for(let k=0;k<3;k++) {
+        const a=5+k*9;
+        f(a,2,11,a+7,7,26,(u,d,z)=>{
+          const t=u-a, fold=3+round(1.1*sin(t*.9)+.5*cos(z*.37));
+          if(d>=fold && d<=fold+2 && z>=11+(k===1?1:0))
+            return z===13||abs(t-3.5)+abs(z-19)<2.6?ivory:p.cloth;
+        });
+      }
+      for(const x of [-33,4]) lattice(f,x,29,42,16,warm,wood);
+    } else {
+      const left=i%2?-26:-31;
+      for(const j of [0,1]) {
+        const x=j?7:left,w=i%2?18:23;
+        lattice(f,x,w,43,14,(i+j)%3===0?panel:warm,wood);
+        if(i===2 && j===1) {
+          f(7,0,5,30,2,27,(u,d,z)=>mod(u,5)===0?wood:cedar);
+          f(7,2,19,30,3,21,wood);
+          f(24,3,12,26,4,15,oak);
+        } else lattice(f,x,w,11,14,(i+j)%2?panel:warm,wood);
+      }
+      f(-a+4,2,3,-a+6,4,61,p.tile);
+      for(let z=10;z<60;z+=14) f(-a+5,1,z,-a+7,5,z+1,wood);
+    }
+    // Interlocking skirt tiles and exposed rafter tails.
+    for(let d=1;d<=9;d++) {
+      const z=37-floor(d*.53);
+      f(-a-d,d,z-3,a+d-1,d,z+1,(u,v,k)=>k<z-1?wood:k===z+1?mod(u,5)<2?p.tile2:undefined:p.tile);
+    }
+    f(-a-7,9,30,a+6,10,32,p.tile2);
+  }
+  steps(18,33,15,3);
+  box(-36,34,36,35,41,38,wood,1);
+  for(let x=-34;x<=34;x+=4) box(x,40,39,x+1,41,x%12===-2?48:46,wood);
+  box(-36,39,45,35,42,47,wood,1);
+  for(const x of [-36,33]) box(x,34,45,x+2,40,47,wood);
+  for(const x of [-32,-20,-10]) planter(m,x,39,0);
+  box(-3,33,26,-1,42,28,wood);
+  lamp(-2,40,8);
+  // Hinged blade sign, lacquered frame and a pair of carved lozenges.
+  box(36,28,27,39,38,29,wood);
+  box(36,36,27,48,38,29,wood);
+  for(let x of [40,46]) pole(x,37,23,27,1.3,wood);
+  box(39,35,7,47,38,24,wood,1);
+  for(let y of [34,39]) box(40,y,9,46,y,22,(x,v,z)=>abs(x-43)+abs(z-16.5)<3.6?p.cloth:ivory);
+  shopRoof(m,p);
+  // Small slatted smoke vent on the rear slope.
+  box(-25,-28,73,-9,-16,88,wood,1);
+  for(let z=80;z<=86;z+=3) box(-26,-29,z,-8,-15,z+1,p.board||oak,1);
+  for(let x of [-25,-12]) box(x,-29,77,x+2,-15,87,wood);
+  for(let y=-31;y<=-13;y++) {
+    const top=88+round((9-abs(y+22))*.45);
+    box(-28,y,top-3,-6,y,top,mod(y,4)===0?p.tile2:p.tile);
+  }
+  line([-28,-22,92],[-6,-22,92],1.6,p.tile2);
+  return S;
+}
+
+function buildPostOffice(p) {
+  const m=workshop([warm,amber,[255,233,163]]), {S,box,put,line,pole,face,oval}=m;
+  const {plaster,roof}=p, seam=[69,126,143], glass=[78,123,148], brick=[182,81,55];
+  m.footing(45,33,7);
+  box(-45,-33,8,44,32,52,plaster,1);
+  for(let i=0;i<4;i++) {
+    const a=i%2?33:45, f=face(i,i%2?45:33);
+    for(const x of [-a,a-5]) {
+      f(x,-1,7,x+4,2,49,lacquer);
+      for(let z=8;z<49;z+=7) f(x-1,1,z,x+5,3,z+2,brick);
+    }
+    f(-a,1,8,a-1,2,10,oxblood);
+    f(-a,1,45,a-1,3,47,lacquer);
+    for(let u=-a+2;u<a;u+=6) f(u,2,47,u+2,5,50,ivory);
+    f(-a-4,0,50,a+3,5,52,oxblood);
+    const bays=i%2?[-20,0,20]:[-30,30];
+    for(const centre of bays) {
+      const w=i%2?7:10;
+      // Tall round-headed windows, timber mullions and raised plaster archivolts.
+      f(centre-w-2,-2,14,centre+w+1,3,44,(u,d,z)=>{
+        const t=abs(u-centre+.5), r=hypot(t,max(0,z-34));
+        if(r>w+2) return;
+        if(r>w) return d<=2?lacquer:undefined;
+        if(d<=-1) return (i===2&&centre<0||i===3&&centre===0)?glass:warm;
+        if(d<=1 && (t<1||z===32||z===33||z===22||z===23)) return iron;
+        return null;
+      });
+      f(centre-w-2,0,12,centre+w+1,4,14,ivory);
+      f(centre-2,1,34+w-1,centre+1,3,34+w+1,ivory);
+    }
+    if(i===2) {
+      f(-15,0,5,14,2,38,oxblood);
+      for(const x of [-13,1]) {
+        f(x,3,7,x+11,4,36,(u,d,z)=>z>26&&mod(u-x,6)>1?warm:mod(u-x,4)<1?brick:lacquer);
+        f(x,4,14,x+11,5,16,oxblood);
+        f(x,4,24,x+11,5,26,oxblood);
+      }
+      f(-18,1,39,17,8,41,roof);
+      f(-16,0,0,15,7,5,granite);
+    }
+  }
+  // Seamed metal hip with folded edges, rolled gutters and rain leaders.
+  for(let x=-51;x<51;x++) for(let y=-39;y<39;y++) {
+    const a=50.5-course(abs(x+.5)), b=38.5-course(abs(y+.5)), d=max(0,min(a,b));
+    const joint=mod(a<b?y:x,9)<2, hip=abs(a-b)<2;
+    const top=54+round(d*.76)+(hip?2:0);
+    for(let z=51;z<=top;z++) put(x,y,z,z<54?iron:hip||joint||d%16===1?seam:roof);
+  }
+  line([-14,-.5,84],[13,-.5,84],2.4,seam);
+  for(const s of sides) {
+    line([-50,s*39-.5,53],[49,s*39-.5,53],1.8,iron);
+    pole(s*38-.5,-36,3,52,1.65,seam);
+    for(const z of [11,28,44]) pole(s*38-.5,-36,z,z+1,2.3,iron);
+  }
+  // Brick chimney with two terracotta flues.
+  box(17,-22,62,29,-12,89,(x,y,z)=>z%4===0||mod(x+y+4*floor(z/4),9)===0?oxblood:brick,1);
+  box(16,-23,87,30,-11,90,ivory,1);
+  for(const x of [20,26]) pole(x,-17,91,95,2.45,brick);
+  // Round attic eyes under arched metal hoods.
+  function dormer(cx,side) {
+    const f=face(side,31);
+    f(cx-9,-20,60,cx+9,1,78,(u,d,z)=>{
+      const t=u-cx, r=hypot(t,max(0,z-69)), circle=hypot(t,z-69);
+      if(r>9) return;
+      if(r>7) return d>=0?seam:roof;
+      if(d>0) return;
+      if(circle>6.8) return plaster;
+      if(circle>5.2) return oxblood;
+      return abs(t)<1.2||abs(z-69)<1.2?iron:warm;
+    });
+    f(cx-8,-2,60,cx+8,1,62,seam);
+  }
+  dormer(-30,0); dormer(30,0); dormer(0,2);
+  // Central clock pavilion with a deep portico and a stepped stone stoop.
+  m.steps(0,30,20,4);
+  box(-17,25,8,16,37,63,plaster);
+  for(const x of [-17,12]) {
+    box(x,34,7,x+4,40,59,lacquer,1);
+    for(const z of [8,12,43,48,56]) box(x-1,34,z,x+5,41,z+2,z===43?gold:ivory,1);
+  }
+  box(-11,31,8,10,38,37,null);
+  for(const x of [-11,0]) {
+    box(x,30,8,x+10,32,37,oxblood);
+    box(x+1,33,11,x+9,34,18,lacquer);
+    box(x+2,33,21,x+8,34,35,(u,v,z)=>z===30||z===31?iron:warm);
+  }
+  for(const s of sides) {
+    box(s*2-1,34,16,s*2,35,20,gold);
+    const x=s*14-.5;
+    line([x,38,32],[x,43,32],1.3,iron);
+    oval(x,42,35,3,3,3.6,amber);
+    pole(x,42,38,39,2.45,iron);
+  }
+  box(-18,32,39,17,41,41,oxblood,1);
+  // Enamel envelope plaque. The flap is a raised fold.
+  box(-11,38,40,10,41,54,lacquer,1);
+  box(-9,42,42,8,43,51,ivory);
+  for(const s of sides) line([s*8-.5,43,51],[-.5,43,45],1.08,oxblood);
+  for(let x=-21;x<21;x++) {
+    const u=abs(x+.5), top=round(90-u*1.14);
+    if(u<17) box(x,5,55,x,38,top-2,plaster);
+    box(x,3,top-3,x,42,top+1,roof);
+    box(x,39,top-4,x,43,top-2,lacquer);
+    box(x,41,top-1,x,43,top+1,ivory);
+    for(let y=5;y<41;y+=9) box(x,y,top+1,x,y+1,top+2,seam);
+  }
+  line([-.5,4,89],[-.5,43,89],1.9,seam);
+  pole(-.5,39,90,95,1.5,iron);
+  oval(-.5,39,96,2.45,2.45,2.6,gold);
+  // Convex clock bezel, inset dial, raised hour marks and hands.
+  box(-12,38,55,11,43,78,(x,y,z)=>{
+    const r=hypot(x+.5,z-66.5);
+    if(r>11.6) return;
+    if(r>10) return iron;
+    if(r>8.5) return gold;
+    if(y>41) return;
+    return [255,233,163];
+  });
+  for(let k=0;k<12;k++) {
+    const a=k*PI/6;
+    oval(-.5+7.4*sin(a),42,66.5+7.4*cos(a),1,1,1.05,iron);
+  }
+  line([-.5,42,66.5],[4,42,71],1.15,iron);
+  line([-.5,42,66.5],[-4,42,69],1.25,iron);
+  oval(-.5,43,66.5,1.5,1.3,1.5,lacquer);
+  return S;
+}
+
+function buildTeaStall(p) {
+  const m=workshop([lantern,warm]),{S,box,line,pole,oval,face,lamp}=m;
+  const {stripe,linen}=p, porcelain=[171,221,214], steel=[100,134,147], tea=[123,161,66];
+  box(-31,-22,0,30,12,16,boards,2);
+  box(-31,-22,16,30,-16,44,boards);
+  for(let i=0;i<4;i++) {
+    const f=face(i,[13,31,22,31][i]), a=i%2?-22:-31,b=i%2?12:30;
+    f(a,0,1,b,1,3,beam);
+    f(a,0,13,b,1,15,beam);
+    f(a,0,4,b,1,12,boards);
+    if(i%2) {
+      f(-15,0,29,5,1,44,(u,d,z)=>z===31||z===32?linen:stripe);
+      f(-15,0,28,5,2,30,oak);
+    }
+  }
+  lattice(face(2,22),-22,44,21,15,warm,beam,9,8);
+  for(const s of sides) {
+    for(const y of [-20,6]) {
+      const x=s*29-.5;
+      pole(x,y,1,44,2.5,beam);
+      for(const z of [5,21,35]) pole(x,y,z,z+1,2.8,oak);
+    }
+    line([s*28,-2,42],[s*28,8,32],1.6,beam);
+    box(s*31-1,5,38,s*31+1,18,40,beam);
+    lamp(s*30-.5,17,20);
+  }
+  // Tea caddies, shallow shelves and a pair of rolled reed blinds.
+  box(-28,-17,19,27,-8,21,oak);
+  box(-26,-17,32,25,-10,33,oak);
+  for(let i=0;i<6;i++) {
+    const x=-21+i*8;
+    pole(x,-12,22,28-i%3,3,i%2?tea:stripe);
+    pole(x,-12,28-i%3,29-i%3,3.2,oak);
+  }
+  box(-33,-6,16,32,18,18,beam,2);
+  box(-34,-6,19,33,18,20,(u,v)=>v%7===0?cedar:oak,2);
+  box(0,2,21,23,15,22,stripe,1);
+  // Cast iron kettle with a lid, bail handle and tapered spout.
+  oval(-13,9,25,7,6,5.7,iron);
+  pole(-13,9,29,30,4.6,steel);
+  pole(-13,9,31,32,1.9,oak);
+  for(let i=0;i<=20;i++) {
+    const a=i*PI/20;
+    oval(-13+6*cos(a),8,27+9*sin(a),1.35,1.35,1.45,iron);
+  }
+  line([-17,9,24],[-22,10,29],2.15,iron);
+  line([-22,10,29],[-24,10,30],1.55,steel);
+  for(let i=0;i<11;i++) oval(-23+1.6*sin(i*.6),13+i*.26,31+i,1.4,1.4,1.55,linen);
+  for(const x of [6,17]) {
+    pole(x,9,23,26,z=>2.6+.55*(z-23),porcelain);
+    pole(x,9,27,28,4.4,linen);
+    pole(x,9,28,28,2.6,tea);
+  }
+  for(const x of [-18,0,18]) {
+    for(const s of sides) for(const t of sides)
+      line([x+s*3,24+t*3,1],[x+s*2,24+t*2,9],1.5,beam);
+    pole(x,24,8,9,5.5,cedar);
+    pole(x,24,10,11,5.7,stripe);
+    pole(x,24,12,12,5.3,oak);
+  }
+  // Nine broad fabric gores. A bowed canopy with a bound scalloped valance.
+  for(let x=-36;x<36;x++) {
+    const u=mod(x+36,8)-3.5, colour=floor((x+36)/8)%2?linen:stripe;
+    for(let y=-26;y<=10;y++) {
+      // Stretched over four pairs of bowed bamboo ribs.
+      const z=y<-23?47:y<-20?49:y<-14?51:y<=-4?53:y<=2?51:y<=7?49:47;
+      box(x,y,z-5,x,y,z,colour);
+      if(y===10||y===-26) {
+        const low=round(z-10+.32*u*u);
+        box(x,y===10?8:-26,low,x,y===10?10:-24,z,(a,b,k)=>k<=low+1?linen:colour);
+      }
+    }
+  }
+  line([-36,-10,53],[35,-10,53],1.7,cedar);
+  return S;
+}
+// A braided rice-straw rope and folded shide, following the same catenary.
+function rope(m,y,z,w,sag,n) {
+  const high=x=>z+sag*(x/w)**2;
+  for(let x=-w;x<=w;x++) {
+    const a=x*1.22;
+    m.oval(x,y,high(x),1.9,1.85,1.85,oak);
+    m.oval(x,y+1.1*cos(a),high(x)+1.1*sin(a),1.2,1.2,1.2,gold);
+  }
+  for(let i=0;i<n;i++) {
+    const x=round((i-(n-1)/2)*(2*w/(n+1))), h=round(high(x));
+    for(let j=0;j<3;j++) {
+      const t=x+(j%2?3:0)-1;
+      m.box(t-2,y-1,h-j*4-5,t+1,y+1,h-j*4-1,ivory);
+    }
+  }
+}
+function buildTorii(p) {
+  const m=workshop([]),{S,box,pole,line,oval}=m;
+  const slate=[73,83,101], cap=p.cap;
+  for(const s of sides) {
+    const x=s*29-.5;
+    pole(x,-.5,0,3,7.25,granite);
+    pole(x,-.5,4,6,6.6,ash);
+    for(let z=6;z<=67;z++) {
+      const u=x-s*(z-6)*.049;
+      pole(u,-.5,z,z,5.65-z*.015,z<16?cap:lacquer);
+      if([6,14,16,46,61,64].includes(z))
+        pole(u,-.5,z,z+1,z===64?6.85:5.85,z===14?gold:z===16||z===46?oxblood:slate);
+    }
+    box(x-5,-5,65,x+5,4,67,oxblood,1);
+  }
+  box(-39,-3,48,38,2,53,lacquer,1);
+  for(const s of sides) {
+    box(s*37-1,-3,48,s*37,2,53,oxblood);
+    box(s*19-2,-4,54,s*19+2,3,55,oxblood);
+    for(const k of sides) oval(s*27-.5,k*5-.5,51,1.8,1.6,1.8,[218,137,53]);
+  }
+  box(-4,-3,54,3,2,65,lacquer);
+  for(let x=-46;x<46;x++) {
+    const t=abs(x+.5)/45.5, lift=round(9*t**4), z=65+lift;
+    if(t<.92) box(x,-4,z,x,3,z+5,lacquer);
+    if(t<.97) box(x,-5,z+4,x,4,z+6,oxblood);
+    for(let y=-7;y<7;y++) {
+      const roof=z+7+round(2*(1-((y+.5)/6.5)**2));
+      box(x,y,z+6,x,y,roof,abs(y+.5)<2?slate:cap);
+    }
+  }
+  for(const s of sides) {
+    box(-6,s*4-1,52,5,s*4,66,gold,1);
+    box(-5,s*5-1,53,4,s*5,65,cap);
+    for(let j=0;j<3;j++) oval(-.5,s*5.5,55+4*j,1.7,1.35,1.3,gold);
+  }
+  rope(m,1,33,26,12,5);
+  for(const x of [-24,24]) {
+    pole(x,0,33,44,1.65,oak);
+    pole(x,0,30,35,z=>3.2-(z-30)*.25,gold);
+  }
+  return S;
+}
+
+function buildShrine(p) {
+  const m=workshop([warm]),{S,face,box,pole,line,oval,put}=m;
+  const {roof}=p, patina=[71,110,119], bronze=[159,104,48];
+  m.footing(32,32,9);
+  m.steps(0,21,16,5);
+  box(-33,-32,10,32,31,12,oxblood,2);
+  box(-33,-32,13,32,31,14,(x,y)=>mod(y,5)===0?beam:cedar,2);
+  box(-24,-25,15,23,21,56,ivory);
+  for(let i=0;i<4;i++) {
+    const f=face(i,[22,24,25,24][i]);
+    f(-24,0,15,23,1,22,oxblood);
+    for(const x of [-23,-14,11,20]) f(x,0,19,x+2,2,51,lacquer);
+    for(const z of [20,43,49]) f(-26,0,z,25,4,z+2,lacquer);
+    if(i===0) {
+      lattice(f,-15,30,17,27,warm,oxblood,8,10);
+      f(-2,1,16,1,3,44,lacquer);
+      for(const x of [-4,1]) f(x,4,25,x+2,5,28,gold);
+    } else {
+      lattice(f,-9,18,26,14,i===2?boards:warm,oxblood,5,8);
+      f(-11,1,22,10,4,24,lacquer);
+    }
+    // Two rails and a handrail with gilded post caps.
+    for(let x=-31;x<=30;x+=10) {
+      if(i===0 && abs(x)<13) continue;
+      const rail=face(i,30);
+      rail(x,0,15,x+2,2,25,lacquer);
+      rail(x,0,25,x+2,2,27,gold);
+    }
+    for(const z of [17,22]) {
+      const rail=face(i,30);
+      for(const x of [-31,14]) rail(x,0,z,x+16,2,z+1,z===22?iron:lacquer);
+      if(i) rail(-14,0,z,13,2,z+1,z===22?iron:lacquer);
+    }
+  }
+  for(const s of sides) for(const j of sides) {
+    const x=s*25-.5,y=j*25-1;
+    pole(x,y,15,50,3.9,lacquer);
+    pole(x,y,15,19,4.45,iron);
+    for(const z of [19,44,49]) pole(x,y,z,z+1,4.2,gold);
+    for(let k=0;k<3;k++) {
+      box(x-5-k*2,y-4-k,46+3*k,x+5+k*2,y+4+k,48+3*k,k===1?ivory:lacquer,1);
+    }
+    line([x,y,41],[x+s*8,y,51],2.1,lacquer);
+  }
+  rope(m,25,47,23,3,0);
+  for(const x of [-18,18]) {
+    pole(x,26,36,48,1.3,oak);
+    pole(x,26,33,38,2.2,gold);
+  }
+  // Offertory chest with a grate and bronze straps.
+  box(-10,26,13,9,33,20,(u,v,z)=>abs(u+.5)>7?bronze:cedar,1);
+  box(-11,25,21,10,34,22,(u,v)=>mod(v,3)===0?beam:oak,1);
+  // Curved bargeboards on both gables. The tips sweep up in both axes.
+  const top=(x,y)=>56+23*(1-x/41)**1.85+(y/38)**5*(3+8*(x/41)**4);
+  for(let x=-41;x<41;x++) for(let y=-38;y<38;y++) {
+    const u=abs(x+.5), v=abs(y+.5), h=round(top(min(40.5,course(u)),v));
+    const seam=mod(y+3,8)<2, edge=v>34;
+    if(v<32&&u<28) {
+      for(let z=51;z<h-5;z++) put(x,y,z,abs(y+.5)>29?ivory:oxblood);
+    }
+    for(let z=h-7;z<=h+(seam?1:0);z++) {
+      const depth=h-z;
+      put(x,y,z,depth>5?lacquer:depth>3&&edge?gold:edge||u>38?iron:seam||mod(floor(u),10)===0?patina:roof);
+    }
+  }
+  for(const j of sides) {
+    const y=j*32-.5;
+    box(-26,y-1,53,25,y+1,56,lacquer);
+    box(-2,y-1,54,1,y+1,73,lacquer);
+    for(const s of sides) {
+      line([s*16-.5,y,54],[-.5,y,67],1.8,oxblood);
+      for(let x=0;x<40;x++) {
+        const a=x*s-.5,b=(x+1)*s-.5;
+        line([a,y,top(x,32)-6],[b,y,top(x+1,32)-6],1.65,lacquer);
+      }
+      oval(39*s-.5,j*36-.5,round(top(39,36))-2,2.45,2.35,3.3,gold);
+    }
+    oval(-.5,j*33-.5,62,4.4,2.25,4.5,gold);
+    oval(-.5,j*35-.5,62,2,1.5,2,bronze);
+  }
+  for(let y=-39;y<39;y++) {
+    const z=round(82+3*(abs(y+.5)/39)**4);
+    box(-3,y,z-5,2,y,z+1,iron);
+    oval(-.5,y,z+1,3.2,1.65,2.6,abs(y+.5)>33?gold:patina);
+  }
+  for(const s of sides) {
+    const y=s*36-.5;
+    oval(-.5,y,85,4.6,3.6,4.35,gold);
+    line([-.5,y,85],[-.5,y+s*3,90],1.5,gold);
+  }
+  return S;
+}
+
+function buildFarmhouse(p) {
+  const m=workshop([warm]),{S,box,face,put,line,pole,oval}=m;
+  const {reed}=p, straw=[229,176,89], rush=[168,109,54], hemp=[124,83,46], clay=[232,196,133];
+  m.footing(40,29,4);
+  box(-40,-29,5,39,28,35,clay);
+  for(let i=0;i<4;i++) {
+    const a=i%2?29:40, f=face(i,i%2?40:29);
+    f(-a,0,5,a-1,1,13,boards);
+    for(const x of [-a,-a+19,a-22,a-3]) f(x,0,4,x+2,2,35,beam);
+    for(const z of [5,28,32]) f(-a,0,z,a-1,2,z+2,beam);
+    if(i===0) {
+      for(const x of [-33,-16,1]) lattice(f,x,15,7,22,warm,beam,8,8);
+      lattice(f,23,11,14,12,oak,beam,4,6);
+    } else if(i===2) {
+      lattice(f,-31,19,14,12,warm,beam,6,6);
+      f(-5,0,4,13,2,27,boards);
+      f(-5,2,17,13,3,19,beam);
+      f(10,3,11,12,4,14,iron);
+      lattice(f,19,15,15,11,boards,beam,5,6);
+    } else {
+      lattice(f,-11,22,14,13,i===1?boards:warm,beam,6,7);
+      f(-14,0,10,13,4,12,cedar);
+    }
+  }
+  box(-39,29,3,38,36,5,(u,v,z)=>mod(u,6)===0?beam:oak,1);
+  for(const x of [-36,-18,0,18,35]) box(x-1,32,0,x+1,35,3,beam);
+  m.steps(-9,34,15,2);
+  for(const x of [-37,18,36]) pole(x,34,5,33,1.9,beam);
+  // A row of persimmons hanging from the porch, and a glazed garden jar.
+  line([19,33,27],[36,33,27],1.35,oak);
+  for(let x=21;x<=34;x+=4) {
+    pole(x,33,17,27,1.1,hemp);
+    for(let z=17+x%3;z<=25;z+=4) oval(x,33,z,1.95,1.95,2,lacquer);
+  }
+  oval(29,34,10,5,4.7,6,iron);
+  pole(29,34,15,16,3.9,granite);
+  // Split logs laid end-out in alternating courses in a lean-to rack.
+  for(const y of [-20,19]) box(41,y,0,50,y+1,18,beam,1);
+  for(let i=0;i<3;i++) for(let y=-16+i%2*3;y<=16;y+=6) {
+    const z=3+i*5, end=48+hash(y,i,31)%4;
+    box(39,y-3,z-3,end,y+3,z+3,(u,v,k)=>{
+      const r=hypot(v-y,k-z);
+      if(r<=3.15) return u<end||r>2.55?hemp:r<1.15?cedar:straw;
+    });
+  }
+  for(let x=41;x<=51;x++) {
+    const h=21-floor((x-41)*.38);
+    box(x,-21,h-2,x,21,h,(u,y)=>mod(y,6)===0?beam:oak);
+  }
+  // Deep hipped thatch with rounded corners. Two independent hashes vary
+  // bundles and individual stalks along the fall line, in staggered courses.
+  for(let x=-51;x<51;x++) for(let y=-41;y<41;y++) {
+    const u=abs(x+.5), v=abs(y+.5), dx=51-u, dy=41-v;
+    const tip=hypot(max(0,u-43),max(0,v-33));
+    if(tip>8+.01*(hash(x,y,0)-50)) continue;
+    const end=dx/.88<dy, t=end?y:x;
+    const d=min(dx/.88,dy)-.09*max(0,9-abs(dx-dy))*(tip/8);
+    const bundle=hash(floor(t/4),end?2:4,6), stalk=hash(t,floor((d+bundle*.04)/9),4);
+    const tuft=hash(t,0,8), run=max(0,d+.027*(tuft-50)+.018*(bundle-50));
+    const row=floor(run/5);
+    const h=round(39+30*((row*5+2)/41)**1.16+.026*(stalk-50));
+    const base=round(29+min(4,d*.45)+stalk*.04);
+    for(let z=base;z<=h;z++) {
+      const fringe=z<h-4, fibre=fringe?hash(t,floor(z/6),1):stalk;
+      put(x,y,z,fibre<24?straw:fibre>78?rush:bundle<14?rush:reed);
+    }
+  }
+  // Bound ridge rolls, wooden saddles and crossed end spars.
+  line([-18,-.5,69],[17,-.5,69],4.9,rush);
+  for(let i=-18;i<=18;i+=6) {
+    line([i,-6,65],[i,0,74],1.45,hemp);
+    line([i,6,65],[i,0,74],1.45,hemp);
+  }
+  line([-22,-.5,74],[21,-.5,74],1.85,beam);
+  for(const x of [-16,15]) for(const s of sides)
+    line([x,s*12,60],[x,-s*4,76],1.65,oak);
+  return S;
+}
+// Records how far each slice's pixels reach from the slice centre, so drawSlice can skip the empty space around them.
+function measureSheet(sheet, w, h, count) {
+  var hw = Math.floor(w / 2), hh = Math.floor(h / 2), rad = new Uint16Array(count);
+  for (var z = 0; z < count; z++) {
+    var m = 0;
+    for (var y = 0; y < h; y++) for (var x = 0; x < w; x++) {
+      if (!sheet.data[(y * sheet.width + z * w + x) * 4 + 3]) continue;
+      var dx = Math.max(Math.abs(x - hw), Math.abs(x + 1 - hw)), dy = Math.max(Math.abs(y - hh), Math.abs(y + 1 - hh));
+      if (dx * dx + dy * dy > m) m = dx * dx + dy * dy;
+    }
+    rad[z] = m ? Math.ceil(Math.sqrt(m)) + 1 : 0;
+  }
+  sheet.rad = rad;
+  return sheet;
+}
+
+// Draws one slice into buf (VIEW x VIEW RGBA) with nearest neighbor sampling.
+// transform = translate(pos) * translate(0, -lift) * scale(1, squash) * rotate(turn)
+function drawSlice(buf, sheet, z, px, py, turn, squash, lift, flat) {
+  var cos = Math.cos(turn), sin = Math.sin(turn);
+  var hw = Math.floor(W / 2), hh = Math.floor(H / 2);
+  var R = sheet.rad ? sheet.rad[z] : Math.ceil(Math.sqrt(W * W + H * H) / 2) + 1;
+  var cy = py - lift, data = sheet.data, sw = sheet.width;   // locals: the loop must not look these up per pixel
+  var y0 = Math.max(0, Math.floor(cy - R * squash)), y1 = Math.min(VIEW - 1, Math.ceil(cy + R * squash));
+  var x0 = Math.max(0, Math.floor(px - R)), x1 = Math.min(VIEW - 1, Math.ceil(px + R));
+  for (var y = y0; y <= y1; y++) {
+    var ey = (y + 0.5 - cy) / squash;
+    for (var x = x0; x <= x1; x++) {
+      var ex = x + 0.5 - px;
+      var sx = Math.floor(ex * cos + ey * sin + hw);
+      var sy = Math.floor(-ex * sin + ey * cos + hh);
+      if (sx < 0 || sy < 0 || sx >= W || sy >= H) continue;
+      var si = (sy * sw + z * W + sx) * 4;
+      if (data[si + 3] === 0) continue;
+      var di = (y * VIEW + x) * 4;
+      if (flat) {
+        if (buf[di + 3] === 0) { buf[di] = flat[0]; buf[di + 1] = flat[1]; buf[di + 2] = flat[2]; buf[di + 3] = flat[3]; }
+      } else {
+        buf[di] = data[si]; buf[di + 1] = data[si + 1]; buf[di + 2] = data[si + 2]; buf[di + 3] = 255;
+        if (HEIGHT) HEIGHT[y * VIEW + x] = z + 1 + ZBASE;
+      }
+    }
+  }
+}
+
+// Animation. The sheet a build function returns may carry any of these:
+//   frames, fps   [sheet, sheet1, ...] with the sheet itself first: whole redrawn sheets shown in turn (legs, wings)
+//   parts         [{ sheet, w, h, count, at: [x, y], z, turn(t), move(t), lift(t) }]: smaller stacks that ride on this one.
+//                 at is where the part's centre sits in this sheet's slice coordinates, z the slice it starts at.
+//                 turn is radians relative to the body, move is [dx, dy] in slice px, lift is whole slices.
+//   blink         [{ c, off, period, on, phase }]: lamp colour c shows as colour off outside its on-time
+//   bob(t)        px the whole object rises; the ground shadow stays put
+//   loop          seconds after which everything repeats
+// t is seconds. With none of these set, drawStack draws exactly what it drew before.
+function frameOf(s, t) { return s.frames ? s.frames[Math.floor(t * (s.fps || 8) + 1e-6) % s.frames.length] : s; }
+function isAnimated(s) { return !!(s.frames || s.parts || s.blink || s.bob); }
+
+// Call once per built sheet: measures every frame and part, and gathers the parts' lamp colours.
+function prepareSheet(sheet, w, h, count) {
+  var em = (sheet.emissive || []).slice();
+  (sheet.frames || [sheet]).forEach(function (f) { measureSheet(f, w, h, count); });
+  (sheet.parts || []).forEach(function (p) {
+    (p.sheet.frames || [p.sheet]).forEach(function (f) { measureSheet(f, p.w, p.h, p.count); });
+    em = em.concat(p.sheet.emissive || []);
+  });
+  sheet.emissive = em; sheet.emSet = null;
+  return sheet;
+}
+
+// Slices are drawn bottom to top across the body and its parts together, so a part is covered by whatever is above it.
+function drawStack(buf, sheet, px, py, turn, squash, spacing, t) {
+  t = t || 0;
+  var body = frameOf(sheet, t), parts = sheet.parts || [], live = [], top = COUNT, n, z;
+  var cos = Math.cos(turn), sin = Math.sin(turn), bw = W, bh = H, hw = Math.floor(W / 2), hh = Math.floor(H / 2);
+  if (sheet.bob) py -= Math.round(sheet.bob(t));
+  for (n = 0; n < parts.length; n++) {
+    var p = parts[n], m = p.move ? p.move(t) : [0, 0];
+    var dx = p.at[0] + m[0] + 0.5 - hw, dy = p.at[1] + m[1] + 0.5 - hh;
+    var L = { p: p, sheet: frameOf(p.sheet, t), x: px + dx * cos - dy * sin, y: py + (dx * sin + dy * cos) * squash,
+              turn: turn + (p.turn ? p.turn(t) : 0), z: p.z + (p.lift ? Math.round(p.lift(t)) : 0) };
+    live.push(L);
+    top = Math.max(top, L.z + p.count);
+  }
+  for (z = 0; z < top; z++) {
+    var lift = Math.round(z * spacing);
+    if (z < COUNT) drawSlice(buf, body, z, px, py, turn, squash, lift, null);
+    for (n = 0; n < live.length; n++) {
+      var q = live[n], zi = z - q.z;
+      if (zi < 0 || zi >= q.p.count) continue;
+      W = q.p.w; H = q.p.h; ZBASE = q.z;
+      drawSlice(buf, q.sheet, zi, q.x, q.y, q.turn, squash, lift, null);
+      W = bw; H = bh; ZBASE = 0;
+    }
+  }
+}
+
+// Switches blinking lamps off for this frame. Run it after drawStack and before lightStack, so an unlit lamp casts no halo.
+function blinkStack(buf, sheet, t) {
+  var list = sheet.blink || [], map = null, n;
+  for (n = 0; n < list.length; n++) {
+    var b = list[n], ph = ((t / b.period + (b.phase || 0)) % 1 + 1) % 1;
+    if (ph < (b.on === undefined ? 0.5 : b.on)) continue;
+    var c = new Uint8ClampedArray(3); c[0] = b.c[0]; c[1] = b.c[1]; c[2] = b.c[2];   // round the way the sheet does
+    (map = map || {})[c[0] << 16 | c[1] << 8 | c[2]] = b.off;
+  }
+  if (!map) return;
+  for (var i = 0; i < buf.length; i += 4) {
+    if (buf[i + 3] !== 255) continue;
+    var o = map[buf[i] << 16 | buf[i + 1] << 8 | buf[i + 2]];
+    if (o) { buf[i] = o[0]; buf[i + 1] = o[1]; buf[i + 2] = o[2]; }
+  }
+}
+
+function bounds(buf) {
+  var minX = VIEW, minY = VIEW, maxX = -1, maxY = -1;
+  for (var y = 0; y < VIEW; y++) for (var x = 0; x < VIEW; x++) {
+    if (buf[(y * VIEW + x) * 4 + 3] === 255) {
+      if (x < minX) minX = x; if (x > maxX) maxX = x;
+      if (y < minY) minY = y; if (y > maxY) maxY = y;
+    }
+  }
+  return maxX < 0 ? { w: 0, h: 0 } : { w: maxX - minX + 1, h: maxY - minY + 1 };
+}
+
+function outlineStack(buf, c) {
+  var mark = [];
+  for (var y = 0; y < VIEW; y++) for (var x = 0; x < VIEW; x++) {
+    var i = (y * VIEW + x) * 4;
+    if (buf[i + 3] === 255) continue;
+    if ((x > 0 && buf[i - 4 + 3] === 255) || (x < VIEW - 1 && buf[i + 4 + 3] === 255) ||
+        (y > 0 && buf[i - VIEW * 4 + 3] === 255) || (y < VIEW - 1 && buf[i + VIEW * 4 + 3] === 255)) mark.push(i);
+  }
+  for (var k = 0; k < mark.length; k++) {
+    var j = mark[k];
+    buf[j] = c[0]; buf[j + 1] = c[1]; buf[j + 2] = c[2]; buf[j + 3] = 254;
+  }
+}
+// Lighting pass, run on the finished frame. height holds slice index + 1 for every drawn pixel, 0 where empty.
+// The light comes from compass angle lightDeg in screen space (0 = top of the screen, 90 = right).
+// Tops stay at full brightness. Walls get brighter when the light is in front and darker when it is behind.
+// A pixel with something taller between it and the light is shaded; an edge that drops off toward the light is lit.
+// Colours listed in sheet.emissive stay full bright and spill a soft halo onto the hull and the ground.
+// k scales the sampling distances and the halo for higher resolution sheets (1 for small objects, 2 for the gunship).
+function lightStack(buf, height, sheet, lightDeg, k) {
+  k = k || 1;
+  var a = lightDeg * Math.PI / 180, lx = Math.sin(a), ly = -Math.cos(a);
+  var sx = lx > 0.2 ? 1 : lx < -0.2 ? -1 : 0, wx = Math.abs(lx);
+  var em = sheet.emSet;
+  if (!em) {
+    em = sheet.emSet = {};
+    (sheet.emissive || []).forEach(function (c) {
+      var t = new Uint8ClampedArray(3); t[0] = c[0]; t[1] = c[1]; t[2] = c[2];
+      em[t[0] << 16 | t[1] << 8 | t[2]] = 1;
+    });
+  }
+  function hAt(x, y) { return (x < 0 || y < 0 || x >= VIEW || y >= VIEW) ? 0 : height[y * VIEW + x]; }
+  var acc = new Float32Array(VIEW * VIEW * 3), lamps = [];
+  var x, y, p, i;
+  for (y = 0; y < VIEW; y++) for (x = 0; x < VIEW; x++) {
+    p = y * VIEW + x; i = p * 4;
+    if (buf[i + 3] !== 255) continue;
+    if (em[buf[i] << 16 | buf[i + 1] << 8 | buf[i + 2]]) { lamps.push(p); continue; }
+    var h = height[p], f = 1;
+    if (hAt(x, y - 1) > h) f = 0.82 + 0.3 * ly;                        // wall: lit from the front, dim from behind
+    if (sx !== 0) {
+      var toward = hAt(x + sx * 2 * k, y), away = hAt(x - sx * 2 * k, y);
+      if (toward >= h + 2 * k) f *= 1 - 0.38 * wx;                     // in the shade of something taller
+      else if (toward < h - k) f *= 1 + 0.28 * wx;                     // edge facing the light
+      if (away < h - k && toward >= h - k) f *= 1 - 0.16 * wx;         // edge facing away
+    }
+    if (ly < -0.2 && hAt(x, y - 3 * k) > h + 4 * k) f *= 1 + 0.3 * ly; // cast shadow from a taller part behind
+    if (ly > 0.2 && hAt(x, y + 3 * k) > h + k) f *= 1 - 0.3 * ly;      // or from one in front
+    f *= 0.92;
+    buf[i] = buf[i] * f * 0.95; buf[i + 1] = buf[i + 1] * f; buf[i + 2] = Math.min(255, buf[i + 2] * f * 1.06);
+  }
+  // halo: each lamp pixel adds a little of its colour to everything within about 4 px
+  var R = 4 * k, RR = R + 0.3, gain = 0.085 / (k * k);
+  for (var n = 0; n < lamps.length; n++) {
+    p = lamps[n]; i = p * 4;
+    var px = p % VIEW, py = (p - px) / VIEW, r = buf[i], g = buf[i + 1], b = buf[i + 2];
+    for (var dy = -R; dy <= R; dy++) for (var dx = -R; dx <= R; dx++) {
+      var d = Math.sqrt(dx * dx + dy * dy);
+      if (d > RR || d === 0) continue;
+      var qx = px + dx, qy = py + dy;
+      if (qx < 0 || qy < 0 || qx >= VIEW || qy >= VIEW) continue;
+      var w = (1 - d / RR); w = w * w * gain;
+      var q = (qy * VIEW + qx) * 3;
+      acc[q] += r * w; acc[q + 1] += g * w; acc[q + 2] += b * w;
+    }
+  }
+  for (p = 0; p < VIEW * VIEW; p++) {
+    var m = Math.max(acc[p * 3], acc[p * 3 + 1], acc[p * 3 + 2]);
+    if (m < 3) continue;
+    i = p * 4;
+    if (buf[i + 3] >= 254) {                                           // hull or outline: add the light
+      if (buf[i + 3] === 255 && em[buf[i] << 16 | buf[i + 1] << 8 | buf[i + 2]]) continue;
+      buf[i] = Math.min(255, buf[i] + acc[p * 3]); buf[i + 1] = Math.min(255, buf[i + 1] + acc[p * 3 + 1]);
+      buf[i + 2] = Math.min(255, buf[i + 2] + acc[p * 3 + 2]);
+    } else if (buf[i + 3] === 0) {                                     // empty: a translucent glow over the ground
+      buf[i] = acc[p * 3] / m * 255; buf[i + 1] = acc[p * 3 + 1] / m * 255; buf[i + 2] = acc[p * 3 + 2] / m * 255;
+      buf[i + 3] = Math.min(170, m * 1.5);
+    }
+  }
+}
+//CORE-END
+var OBJECTS = [
+  {
+    id:"townhouse-hd", name:"Townhouse", w:100,h:92,count:100, solid:[39,33],
+    view:208,pos:[104,147],shadowSlice:5,maxSpacing:1,sheetScale:2, build:buildTownhouse,
+    paints:[
+      { name:"Cedar & slate blue", wall:[183,101,55], tile:[72,99,143], tile2:[100,130,166], wood:[108,56,41],board:[202,125,66],cloth:[198,47,42] },
+      { name:"Dark timber & indigo",wall:[123,77,56],tile:[91,99,115],tile2:[119,129,143],wood:[82,52,49],board:[149,94,65],cloth:[62,84,175] },
+      { name:"Cream & verdigris",wall:[247,218,165],tile:[53,133,120],tile2:[80,165,142],wood:[130,69,45],cloth:[196,53,42],plaster:true }
+    ]
+  },
+  {
+    id:"post-office-hd", name:"Post office", w:110,h:92,count:100, solid:[45,33],
+    view:212,pos:[106,148],shadowSlice:6,maxSpacing:1,sheetScale:2, build:buildPostOffice,
+    paints:[{name:"Vermilion & plaster",plaster:[249,217,158],roof:[49,94,116]}]
+  },
+  {
+    id:"tea-stall-hd", name:"Tea stall", w:74,h:60,count:56, solid:[33,24],
+    view:144,pos:[72,96],shadowSlice:6,maxSpacing:1,sheetScale:2, build:buildTeaStall,
+    paints:[{name:"Poppy red",stripe:[228,51,47],linen:[255,232,180]},
+            {name:"Ultramarine",stripe:[52,102,194],linen:[255,232,180]}]
+  },
+  {
+    id:"torii-hd", name:"Torii", w:92,h:16,count:84,
+    view:164,pos:[82,117],shadowSlice:4,maxSpacing:1,sheetScale:2, build:buildTorii,
+    paints:[{name:"Vermilion & black",cap:[44,46,59],trim:[226,57,36]}]
+  },
+  {
+    id:"shrine-hd", name:"Hillside shrine", w:84,h:84,count:92, solid:[32,32],
+    view:188,pos:[94,132],shadowSlice:6,maxSpacing:1,sheetScale:2, build:buildShrine,
+    paints:[{name:"Lacquer & gold",roof:[42,75,91],trim:[247,178,65]}]
+  },
+  {
+    id:"farmhouse-hd", name:"Farmhouse", w:104,h:84,count:78, solid:[40,29],
+    view:188,pos:[94,126],shadowSlice:5,maxSpacing:1,sheetScale:2, build:buildFarmhouse,
+    paints:[{name:"Harvest straw",reed:[202,145,65],wood:[111,60,43]}]
+  }
+];
+// Device preview adapted from tools/stack.js. No external scripts or assets.
+
+// Screen axes: x right, y toward the viewer, z up. The camera looks down at `tilt` degrees: the ground is squashed by
+// sin(tilt) and a px of height is cos(tilt) px on the screen. The sun stays at the upper left whichever way things turn.
+"use strict";
+const SUN = [-0.56, -0.28, 0.78], TILT = 40;
+const rgb = c => [c >> 16 & 255, c >> 8 & 255, c & 255];
+const join = (r, g, b) => Math.max(0, Math.min(255, Math.round(r))) << 16 | Math.max(0, Math.min(255, Math.round(g))) << 8 | Math.max(0, Math.min(255, Math.round(b)));
+const scale = (c, k) => { const [r, g, b] = rgb(c); return join(r * k, g * k, b * k); };
+// Light is warm and shade is blue, so a turned face changes colour and not only brightness.
+const lit = (c, k) => { const [r, g, b] = rgb(c), d = k - 1; return k >= 1 ? join(r * (1 + d * 1.1) + d * 14, g * (1 + d) + d * 10, b * (1 + d * 0.7)) : join(r * (1 + d * 1.08), g * (1 + d), b * (1 + d * 0.78)); };
+// For every voxel that can be seen: which way its surface faces, and how open the space above and around it is.
+function surface(m) {
+  const { w, h, n, vox } = m, N = w * h * n, at = (x, y, z) => x >= 0 && y >= 0 && z >= 0 && x < w && y < h && z < n && vox[(z * h + y) * w + x] >= 0;
+  m.nx = new Int8Array(N); m.ny = new Int8Array(N); m.nz = new Int8Array(N); m.open = new Uint8Array(N); m.skin = new Uint8Array(N);
+  for (let z = 0; z < n; z++) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = (z * h + y) * w + x;
+    if (vox[i] < 0 || (at(x - 1, y, z) && at(x + 1, y, z) && at(x, y - 1, z) && at(x, y + 1, z) && at(x, y, z + 1))) continue;
+    let a = 0, b = 0, c = 0, shut = 0;
+    for (let k = -2; k <= 2; k++) for (let j = -2; j <= 2; j++) for (let l = -2; l <= 2; l++) if (at(x + l, y + j, z + k)) { a -= l; b -= j; c -= k; }
+    // Under an eave or between leaves it is darker: look outward for what stands over it.
+    for (let k = 1; k <= 3; k++) for (const [l, j] of [[0, 0], [k, 0], [-k, 0], [0, k], [0, -k]]) if (at(x + l * 2, y + j * 2, z + k * 3)) shut++;
+    const len = Math.hypot(a, b, c);
+    if (len < 4) { a = b = 0; c = 1; } else { a /= len; b /= len; c /= len; }
+    m.nx[i] = Math.round(a * 100); m.ny[i] = Math.round(b * 100); m.nz[i] = Math.round(c * 100);
+    m.open[i] = Math.max(0, 15 - shut); m.skin[i] = 1;
+  }
+  return m;
+}
+
+const brightness = (nx, ny, nz, open) => { const d = nx * SUN[0] + ny * SUN[1] + nz * SUN[2]; return (0.60 + 0.62 * Math.max(0, d) + 0.10 * Math.max(0, nz)) * (0.72 + 0.28 * open / 15); };
+
+// One view: colours (24 bit, -1 where there is nothing), heights in px above the ground, and the ground shadow.
+// `turn` is clockwise in radians. 0 shows the sheet as it was drawn: its bottom edge, the front, toward the viewer.
+function bake(m, turn, o = {}) {
+  const tilt = (o.tilt || TILT) * Math.PI / 180, squash = Math.sin(tilt), rise = Math.cos(tilt), { w, h, n, vox } = m;
+  const reach = Math.ceil(Math.hypot(w, h) / 2) + 2, L = reach + 3, up = Math.ceil(reach * squash + n * rise) + 3, down = Math.ceil(reach * squash) + 3;
+  const W = L * 2, H = up + down, col = new Int32Array(W * H).fill(-1), alt = new Uint8Array(W * H);
+  const c = Math.cos(turn), s = Math.sin(turn), lean = o.lean || 0;
+  const sun = [SUN[0] * c + SUN[1] * s, -SUN[0] * s + SUN[1] * c];      // the sun as the model sees it
+  const x2 = new Float64Array(W);
+  for (let z = 0; z < n; z++) {
+    const bend = Math.round(lean * (z / n) ** 1.6), oy = up - Math.round(z * rise);
+    for (let y = Math.max(0, oy - Math.ceil(reach * squash)); y <= Math.min(H - 1, oy + Math.ceil(reach * squash)); y++) {
+      const ey = (y + 0.5 - oy) / squash;
+      for (let x = 3; x < W - 3; x++) {
+        const ex = x + 0.5 - L - bend, ix = Math.floor(ex * c + ey * s + w / 2), iy = Math.floor(-ex * s + ey * c + h / 2);
+        if (ix < 0 || iy < 0 || ix >= w || iy >= h) continue;
+        const i = (z * h + iy) * w + ix, v = vox[i];
+        if (v < 0) continue;
+        const p = y * W + x;
+        alt[p] = Math.min(250, z);
+        if (m.glow.has(v)) { col[p] = v; continue; }
+        const d = (m.nx[i] * sun[0] + m.ny[i] * sun[1] + m.nz[i] * SUN[2]) / 100;
+        col[p] = lit(v, (0.60 + 0.62 * Math.max(0, d) + 0.10 * Math.max(0, m.nz[i] / 100)) * (0.72 + 0.28 * m.open[i] / 15));
+      }
+    }
+  }
+  // A dark line round the whole thing, and a thin shade where one part stands in front of another.
+  const out = col.slice(), z2 = alt.slice();
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+    const i = y * W + x;
+    if (col[i] >= 0) {
+      if (o.outline === false || m.glow.has(col[i])) continue;
+      let near = 0; for (const k of [i - 1, i + 1, i - W]) if (col[k] >= 0 && alt[k] > alt[i] + 7) near = 1;
+      if (near) out[i] = scale(col[i], 0.66);
+    } else if (o.outline !== false) {
+      let low = 999, from = -1; for (const k of [i - 1, i + 1, i - W, i + W]) if (col[k] >= 0 && alt[k] < low) { low = alt[k]; from = col[k]; }
+      if (from >= 0) { out[i] = m.glow.has(from) ? scale(from, 0.45) : scale(from, 0.34); z2[i] = low; }
+    }
+  }
+  return { W, H, left: L, up, col: out, alt: z2, squash, rise };
+}
+
+// Where the sun does not reach the ground: calls put(x, y) in ground px (not squashed) from the middle of the object.
+function cast(m, turn, put) {
+  const c = Math.cos(turn), s = Math.sin(turn), seen = new Set();
+  for (let z = 0; z < m.n; z++) for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) {
+    if (!m.skin[(z * m.h + y) * m.w + x]) continue;
+    const a = x + 0.5 - m.w / 2, b = y + 0.5 - m.h / 2, gx = Math.round(a * c - b * s - z * SUN[0] / SUN[2]), gy = Math.round(a * s + b * c - z * SUN[1] / SUN[2]), key = (gy + 999) * 4096 + gx + 999;
+    if (!seen.has(key)) { seen.add(key); put(gx, gy, z); }
+  }
+}
+
+
+// The inspector reads the same RGBA strip as the exporter. Only the current
+// paint and its eight projections are kept in memory.
+const $=id=>document.getElementById(id);
+let object, paintIndex=0, heading=1, nightMode=false, pictures=[];
+function button(parent,label,fn) {
+  const b=document.createElement("button");
+  b.type="button"; b.textContent=label; b.onclick=fn;
+  $(parent).appendChild(b);
+  return b;
+}
+function pressed(b,v) { b.setAttribute("aria-pressed",String(v)); }
+function activate(parent,n) {
+  Array.from($(parent).children).forEach((b,i)=>pressed(b,i===n));
+}
+function section() {
+  const z=Number($("depth").value), c=$("section");
+  c.width=W; c.height=H;
+  c.style.width=(H<50?2:1)*W+"px";
+  $("level").textContent=(z+1)+" / "+COUNT;
+  c.getContext("2d").drawImage($("sheet"),z*W,0,W,H,0,0,W,H);
+}
+function selectObject(i) {
+  object=OBJECTS[i];
+  W=object.w; H=object.h; COUNT=object.count; VIEW=object.view;
+  $("title").textContent=object.name;
+  $("meta").textContent=W+" × "+H+" px · "+COUNT+" slices";
+  $("depth").max=COUNT-1; $("depth").value=floor(COUNT*.35);
+  activate("objects",i);
+  $("variants").replaceChildren();
+  object.paints.forEach((p,j)=>{
+    const b=button("variants",p.name,()=>selectPaint(j));
+    const chip=document.createElement("span"), cols=Object.values(p).filter(Array.isArray);
+    chip.className="chip";
+    chip.style.background="linear-gradient(130deg,rgb("+cols[0]+") 50%,rgb("+cols[1]+") 50%)";
+    b.prepend(chip);
+  });
+  selectPaint(0);
+}
+function selectPaint(i) {
+  paintIndex=i; activate("variants",i);
+  const s=object.build(object.paints[i]), sheet=$("sheet");
+  sheet.width=s.width; sheet.height=s.height;
+  sheet.getContext("2d").putImageData(new ImageData(s.data,s.width,s.height),0,0);
+  $("download").download=object.id+"-"+paintIndex+"-f0.png";
+  $("download").href=sheet.toDataURL();
+  section();
+  const vox=new Int32Array(W*H*COUNT).fill(-1);
+  for(let z=0;z<COUNT;z++) for(let y=0;y<H;y++) for(let x=0;x<W;x++) {
+    const j=4*(y*s.width+z*W+x);
+    if(s.data[j+3]) vox[(z*H+y)*W+x]=s.data[j]<<16|s.data[j+1]<<8|s.data[j+2];
+  }
+  const model=surface({w:W,h:H,n:COUNT,vox,glow:new Set(s.emissive.map(c=>join(...c)))});
+  pictures=Array.from({length:8},(_,k)=>{
+    const a=k*PI/4, f=bake(model,a), shadow=new Set();
+    cast(model,a,(x,y)=>shadow.add((round(y*f.squash)+128)*512+x+256));
+    return {f,shadow,glow:model.glow};
+  });
+  lighting(nightMode);
+}
+function display(canvas,k) {
+  const {f,shadow,glow}=pictures[k], w=canvas.width,h=canvas.height;
+  const ox=floor(w/2)-3,oy=round(h/2+COUNT*f.rise/2);
+  const ctx=canvas.getContext("2d"),im=ctx.createImageData(w,h);
+  const grass=[0x648049,0x68854c,0x667f4b,0x617c47];
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++) {
+    const dx=x-ox,dy=y-oy,u=dx+f.left,v=dy+f.up;
+    let c=u>=0&&u<f.W&&v>=0&&v<f.H?f.col[v*f.W+u]:-1;
+    const lamp=glow.has(c);
+    if(c<0) {
+      c=grass[hash(dx,dy,2)%4];
+      if(shadow.has((dy+128)*512+dx+256)) c=lit(c,.55);
+    }
+    const j=(y*w+x)*4, dim=nightMode&&!lamp;
+    im.data[j]=floor((c>>16)*(dim?.3:1));
+    im.data[j+1]=floor((c>>8&255)*(dim?.36:1));
+    im.data[j+2]=floor((c&255)*(dim?.52:1));
+    im.data[j+3]=255;
+  }
+  ctx.putImageData(im,0,0);
+}
+function turn(k) {
+  heading=mod(k,8); activate("turns",heading);
+  $("angle").textContent=(heading*45)+"° · 40° tilt";
+  display($("scene"),heading);
+}
+function lighting(isNight) {
+  nightMode=isNight;
+  pressed($("day"),!nightMode); pressed($("night"),nightMode);
+  document.querySelector(".stage").style.background=nightMode?"#1e2e26":"#648049";
+  document.querySelectorAll("#turns canvas").forEach(display);
+  turn(heading);
+}
+OBJECTS.forEach((o,i)=>button("objects",o.name,()=>selectObject(i)));
+for(let i=0;i<8;i++) {
+  const b=button("turns",(45*i)+"°",()=>turn(i)), c=document.createElement("canvas");
+  c.width=152; c.height=140; b.prepend(c);
+}
+$("day").onclick=()=>lighting(false);
+$("night").onclick=()=>lighting(true);
+$("depth").oninput=section;
+const stage=$("scene");
+stage.onkeydown=e=>{
+  if(e.key==="ArrowLeft"||e.key==="ArrowRight") {
+    e.preventDefault(); turn(heading+(e.key==="ArrowLeft"?-1:1));
+  }
+};
+let drag=null;
+stage.onpointerdown=e=>{
+  stage.setPointerCapture(e.pointerId);
+  drag={x:e.clientX,k:heading};
+};
+stage.onpointermove=e=>{ if(drag) turn(drag.k+round((e.clientX-drag.x)/48)); };
+stage.onlostpointercapture=()=>{drag=null;};
+selectObject(0);
+</script>
+</body>
+</html>

@@ -7,8 +7,8 @@
 
 const char *host_saves;
 static uint8_t kept[1024]; static size_t kept_size;
-static uint16_t screen[SU_H * 2][SU_W * 2];
-static uint8_t rgb[SU_H * 2][SU_W * 2][3];
+static uint16_t screen[SU_PX_H][SU_PX_W];
+static uint8_t rgb[SU_PX_H][SU_PX_W][3];
 
 static void save_path(char *out, size_t n, const char *game) { snprintf(out, n, "%s/%s.sav", host_saves, game); }
 bool su_port_store(const char *game, const void *data, size_t size) {
@@ -39,7 +39,7 @@ static void chunk(FILE *f, const char *type, const uint8_t *d, size_t n) {
     uint32_t c = crc(crc(~0u, b + 4, 4), d, n); be(b, ~c); fwrite(b, 1, 4, f);
 }
 static bool write_png(const char *path) {
-    enum { W = SU_W * 2, H = SU_H * 2, ROW = W * 3 + 1, RAW = ROW * H };
+    enum { W = SU_PX_W, H = SU_PX_H, ROW = W * 3 + 1, RAW = ROW * H };
     static uint8_t z[2 + H * (5 + ROW) + 4];
     FILE *f = fopen(path, "wb"); if (!f) { perror(path); return false; }
     size_t n = 0; uint32_t a = 1, b = 0;
@@ -55,7 +55,7 @@ static bool write_png(const char *path) {
     return !fclose(f);
 }
 static void to_rgb(void) {
-    for (int y = 0; y < SU_H * 2; y++) for (int x = 0; x < SU_W * 2; x++) {
+    for (int y = 0; y < SU_PX_H; y++) for (int x = 0; x < SU_PX_W; x++) {
         unsigned p = screen[y][x], r = p >> 11, g = p >> 5 & 63, b = p & 31;
         rgb[y][x][0] = (uint8_t)(r << 3 | r >> 2); rgb[y][x][1] = (uint8_t)(g << 2 | g >> 4); rgb[y][x][2] = (uint8_t)(b << 3 | b >> 2);
     }
@@ -155,11 +155,11 @@ int main(int argc, char **argv) {
         done = bench && game.done && game.done();
         if (t % SU_FRAME_TICKS != SU_FRAME_TICKS - 1 && !done) continue;
         if (su_render()) {
-            for (int y = 0; y < SU_H; y += 8) su_scan(y, 8, screen[y * 2]);
-            uint32_t px = su_count.pixels + su_count.shade; all_px += px; if (px > most_px) { most_px = px; at_px = (uint32_t)t; }
+            for (int y = 0; y < SU_PX_H; y += 16) su_scan(y, 16, screen[y]);
+            uint32_t px = su_count.pixels + su_count.voxels; all_px += px; if (px > most_px) { most_px = px; at_px = (uint32_t)t; }
         } else memset(screen, 0, sizeof screen);
         pictures++; shown = true;
-        for (int i = 0; i < SU_H * 2; i += 2) for (int x = 0; x < SU_W * 2; x += 2) hash = (hash ^ screen[i][x]) * 16777619u;
+        for (int i = 0; i < SU_PX_H; i++) for (int x = 0; x < SU_PX_W; x++) hash = (hash ^ screen[i][x]) * 16777619u;
         bool still = shots && (t + 1) % every < SU_FRAME_TICKS, pick = shot && at >= 0 && t >= at && t < at + SU_FRAME_TICKS;
         if (film || still || pick) to_rgb();
         if (film) fwrite(rgb, 1, sizeof rgb, film);

@@ -24,12 +24,12 @@
 #include "su_internal.h"
 
 static const char *TAG = "susuki";
-enum { ROWS = 8, TICK_US = 1000000 / SU_TICK_HZ, BACKLIGHT = 80 };
-_Static_assert(SU_W * SU_ZOOM == BSP_LCD_W && SU_H * SU_ZOOM == BSP_LCD_H, "the picture must fill the screen");
+enum { ROWS = 16, TICK_US = 1000000 / SU_TICK_HZ, BACKLIGHT = 80 };
+_Static_assert(SU_PX_W == BSP_LCD_W && SU_PX_H == BSP_LCD_H, "the picture must fill the screen");
 extern const uint8_t su_pack_data[], su_pack_end[];
 
-// ---- screen: two strips, one being sent while the next is lit -----------------------------------------------------
-static WORD_ALIGNED_ATTR uint16_t s_strip[2][SU_W * SU_ZOOM * ROWS * SU_ZOOM];
+// ---- screen: two strips, one being sent while the next is lit. What time is left goes into the next picture's ground -----------------------------------------------------
+static WORD_ALIGNED_ATTR uint16_t s_strip[2][SU_PX_W * ROWS];
 static StaticSemaphore_t s_sent_mem;
 static SemaphoreHandle_t s_sent;
 
@@ -44,12 +44,13 @@ static bool IRAM_ATTR on_sent(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_eve
 
 static esp_err_t show(void) {
     bool busy = false;
-    for (int y = 0, n = 0; y < SU_H; y += ROWS, n ^= 1) {
+    for (int y = 0, n = 0; y < SU_PX_H; y += ROWS, n ^= 1) {
         su_scan(y, ROWS, s_strip[n]);
         if (busy && xSemaphoreTake(s_sent, pdMS_TO_TICKS(100)) != pdTRUE) return ESP_ERR_TIMEOUT;
-        esp_err_t err = esp_lcd_panel_draw_bitmap(bsp_display_panel(), 0, y * SU_ZOOM, BSP_LCD_W, (y + ROWS) * SU_ZOOM, s_strip[n]);
+        esp_err_t err = esp_lcd_panel_draw_bitmap(bsp_display_panel(), 0, y, BSP_LCD_W, y + ROWS, s_strip[n]);
         if (err != ESP_OK) return err;
         busy = true;
+        su_ahead(y + ROWS);
     }
     return xSemaphoreTake(s_sent, pdMS_TO_TICKS(100)) == pdTRUE ? ESP_OK : ESP_ERR_TIMEOUT;
 }
@@ -136,7 +137,7 @@ size_t su_port_fetch(const char *name, void *data, size_t size) {
 // ---- the loop -------------------------------------------------------------------------------------------------------
 static esp_err_t play(void) {
     int64_t next = esp_timer_get_time(), since = next, busy = 0, most = 0;
-    unsigned pictures = 0, late = 0, over = 0; bool lit = false, first = true;
+    unsigned pictures = 0, late = 0, over = 0; bool lit = false, first = true, ready = false;
     for (;;) {
         for (int i = 0; i < SU_FRAME_TICKS; i++) {
             int k = atomic_load(&s_key); unsigned taps = atomic_exchange(&s_tapped, 0); bool raw[SU_KEYS] = { false };
@@ -157,10 +158,11 @@ static esp_err_t play(void) {
             su_step(raw);
         }
         int64_t began = esp_timer_get_time();
-        bool on = su_render();
-        if (on) { esp_err_t err = show(); if (err != ESP_OK) return err; pictures++; }
-        if (on != lit) { bsp_display_backlight(on ? BACKLIGHT : 0); lit = on; }
-        if (first) { first = false; keys_start(); if (xTaskCreate(sensor_task, "sensors", 4096, NULL, tskIDLE_PRIORITY + 3, NULL) != pdPASS) ESP_LOGW(TAG, "No memory for sensors and sound"); next = esp_timer_get_time(); }
+        // The last picture goes out while the ground of the next one is drawn behind it, then the rest of the next.
+        if (ready) { esp_err_t err = show(); if (err != ESP_OK) return err; pictures++; }
+        if (ready != lit) { bsp_display_backlight(ready ? BACKLIGHT : 0); lit = ready; }
+        ready = su_render();
+        if (first && lit) { first = false; keys_start(); if (xTaskCreate(sensor_task, "sensors", 4096, NULL, tskIDLE_PRIORITY + 3, NULL) != pdPASS) ESP_LOGW(TAG, "No memory for sensors and sound"); next = esp_timer_get_time(); }
         int64_t now = esp_timer_get_time();
         busy += now - began; if (now - began > most) most = now - began;
         over += now - began > TICK_US * SU_FRAME_TICKS;
@@ -168,8 +170,8 @@ static esp_err_t play(void) {
         if (next > now) vTaskDelay(pdMS_TO_TICKS((next - now + 999) / 1000));
         else { late++; if (now - next > 100000) next = now; vTaskDelay(1); }      // after a long stop do not race to catch up
         if (now - since >= 10000000) {
-            ESP_LOGI(TAG, "%u.%u pictures/s, %u ms each (%u at most), %u over budget, %u late, %u object px, free heap %u B (least %u B)", (unsigned)(pictures * 1000000ull / (unsigned)(now - since)), (unsigned)(pictures * 10000000ull / (unsigned)(now - since) % 10),
-                pictures ? (unsigned)(busy / pictures / 1000) : 0, (unsigned)(most / 1000), over, late, (unsigned)(su_count.pixels + su_count.shade), (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL));
+            ESP_LOGI(TAG, "%u.%u pictures/s, %u ms each (%u at most), %u over budget, %u late, %u object px, %u blades, free heap %u B (least %u B)", (unsigned)(pictures * 1000000ull / (unsigned)(now - since)), (unsigned)(pictures * 10000000ull / (unsigned)(now - since) % 10),
+                pictures ? (unsigned)(busy / pictures / 1000) : 0, (unsigned)(most / 1000), over, late, (unsigned)(su_count.pixels + su_count.voxels / 2), (unsigned)su_count.blades, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL));
             since = now; busy = most = 0; pictures = late = over = 0;
         }
     }

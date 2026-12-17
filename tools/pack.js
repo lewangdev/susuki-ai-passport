@@ -4,36 +4,35 @@
 //   node tools/pack.js games/NAME [--out build/NAME] [--sheet]
 //
 // Writes into the out folder:
-//   pack.bin   palette, baked objects, ground tiles, levels and the letters the game uses
+//   pack.bin   palette, objects, the ground of every level as one picture, and the letters the game uses
 //   pack.h     OBJ_*, LEVEL_*, MARK_* and COLOR_* for the game's C code
 //   sheet.png  with --sheet: every object at eight headings, to look at
+//   map-NAME.png  with --sheet: the ground of each level
 //
-// The device has no GPU and no FPU, so the turning is done here. Every object is drawn as a stack of slices at each
-// of its headings, and stored as a flat picture with a height for every pixel. The engine compares heights, so
-// objects still go in front of and behind each other pixel by pixel without sorting.
+// The device has no GPU and no FPU. What never moves is therefore drawn here, with its light and shadow (stack.js,
+// land.js), and stored with the height of every pixel. What moves ("live" in art.json) is stored as its skin, voxel
+// by voxel with the way each one faces, and the engine turns, tips and lights it for every picture.
 // docs/art.md describes art.json. Needs only Node (no packages).
 "use strict";
 const fs = require("fs"), path = require("path"), zlib = require("zlib"), crypto = require("crypto");
+const S = require("./stack.js"), Land = require("./land.js"), { writePng } = require("./png.js");
 
 const ROOT = path.join(__dirname, "..");
-const VERSION = 1, TILE = 32, MAX_BYTES = 5 * 1024 * 1024;
+const VERSION = 2, MAX_BYTES = 5 * 1024 * 1024;
 const ART_FIRST = 1, GLOW_FIRST = 208, UI_FIRST = 240;
+const LEVELS = 12, LEVEL_0 = 0.40, LEVEL_STEP = 0.085;      // the tones a live voxel can take: su_live.c has the same
 // The order is SU_INK and so on in engine/include/susuki.h.
 const UI = ["#000000", "#10121c", "#2b3044", "#59607a", "#9aa3b8", "#f4f1e6", "#ffcf5c", "#f08a3c",
   "#e2483d", "#ff8fa3", "#7ee081", "#2f8f5b", "#6fd3ff", "#3467c9", "#a86bd8", "#8a5a3b"];
 
 function fail(msg) { console.error("pack: " + msg); process.exit(1); }
 
-const { readPng, writePng } = require("./png.js");
-
 // ---- colour ----------------------------------------------------------------------------------------------------
 const hex = s => { const m = /^#([0-9a-f]{6})$/i.exec(s || ""); if (!m) fail("not a colour: " + s); return parseInt(m[1], 16); };
-const rgb = c => [c >> 16 & 255, c >> 8 & 255, c & 255];
-const join = (r, g, b) => Math.min(255, Math.round(r)) << 16 | Math.min(255, Math.round(g)) << 8 | Math.min(255, Math.round(b));
-const scale = (c, k) => join(...rgb(c).map(v => v * k));
+const { rgb, join, lit } = S;
 const to565 = c => (c >> 19 & 31) << 11 | (c >> 10 & 63) << 5 | (c >> 3 & 31);
 const apart = (a, b) => { const p = rgb(a), q = rgb(b); return 3 * (p[0] - q[0]) ** 2 + 5 * (p[1] - q[1]) ** 2 + 2 * (p[2] - q[2]) ** 2; };
-const DIM = 0.52;
+const blend = (list, n) => Array.from({ length: n }, (_, i) => { const at = i / (n - 1) * (list.length - 1), k = Math.min(list.length - 2, Math.floor(at)), t = at - k, a = rgb(list[k]), b = rgb(list[k + 1]); return join(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t); });
 
 // Median cut over the art's colours, then a few rounds of k-means. `pinned` colours are kept exactly.
 function makePalette(count, pinned, room) {
@@ -70,71 +69,40 @@ function makePalette(count, pinned, room) {
 }
 
 // ---- objects ---------------------------------------------------------------------------------------------------
-const source = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/objects.json"), "utf8"));
-const sheets = new Map();
-function slicesOf(dir, name, w, h, count) {
-  const file = path.join(dir, name);
-  if (sheets.has(file)) return sheets.get(file);
-  const png = readPng(file);
-  if (png.w !== w * count || png.h !== h) fail(name + ": sheet has the wrong size");
-  const slices = [];
-  for (let z = 0; z < count; z++) {
-    const px = new Int32Array(w * h).fill(-1); let any = false;
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const i = (y * png.w + z * w + x) * 4;
-      if (png.px[i + 3]) { px[y * w + x] = png.px[i] << 16 | png.px[i + 1] << 8 | png.px[i + 2]; any = true; }
-    }
-    slices.push(any ? px : null);
+// 32 ways a voxel can face: up, four rings of seven or eight, as signed bytes of 1/127.
+const WAYS = [[0, 0, 1]];
+for (const [count, z, from] of [[8, 0.85, 0], [8, 0.5, 0.5], [8, 0, 0], [7, -0.55, 0]]) for (let i = 0; i < count; i++) { const a = (i + from) / count * 2 * Math.PI, r = Math.sqrt(1 - z * z); WAYS.push([Math.cos(a) * r, Math.sin(a) * r, z]); }
+
+// The voxels a camera above can see, as runs: x, y, z, length, then colour and facing for each. Five groups, so that
+// the engine can leave out sides that face away: seen from anywhere, +x, -x, +y (front), -y. Runs of the last two go along x.
+function skinOf(m) {
+  const { w, h, n, vox } = m, at = (x, y, z) => x >= 0 && y >= 0 && x < w && y < h && z < n && vox[(z * h + y) * w + x] >= 0, groups = [[], [], [], [], []], way = new Map();
+  const group = (x, y, z) => {
+    if (!at(x, y, z)) return -1;
+    if (!at(x, y, z + 1)) return 0;
+    const open = [!at(x + 1, y, z), !at(x - 1, y, z), !at(x, y + 1, z), !at(x, y - 1, z)], k = open.filter(Boolean).length;
+    return k === 0 ? -1 : k > 1 ? 0 : 1 + open.indexOf(true);
+  };
+  const voxel = (x, y, z) => {
+    const i = (z * h + y) * w + x, key = (m.nx[i] + 100) * 40401 + (m.ny[i] + 100) * 201 + m.nz[i] + 100;
+    if (!way.has(key)) { let b = 0, d = -9; WAYS.forEach((v, k) => { const q = v[0] * m.nx[i] + v[1] * m.ny[i] + v[2] * m.nz[i]; if (q > d) { d = q; b = k; } }); way.set(key, b); }
+    return [vox[i], way.get(key) | m.open[i] >> 1 << 5];
+  };
+  const run = (g, x, y, z, dx, dy, len) => groups[g].push({ x, y, z, v: Array.from({ length: len }, (_, i) => voxel(x + dx * i, y + dy * i, z)) });
+  for (let z = 0; z < n; z++) {
+    for (let x = 0; x < w; x++) for (let y = 0; y < h; y++) { const g = group(x, y, z); if (g < 0 || g > 2) continue; let e = y + 1; while (e < h && e - y < 255 && group(x, e, z) === g) e++; run(g, x, y, z, 0, 1, e - y); y = e - 1; }
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const g = group(x, y, z); if (g < 3) continue; let e = x + 1; while (e < w && e - x < 255 && group(e, y, z) === g) e++; run(g, x, y, z, 1, 0, e - x); x = e - 1; }
   }
-  sheets.set(file, slices);
-  return slices;
+  return { w, h, n, groups };
 }
 
-// One pose at one heading: `layers` lowest first. Colours are 24-bit, heights are slices above the ground.
-function bake(layers, reach, top, turn, o, squash, rise) {
-  const side = Math.ceil(reach) + 2, cast = o.shadow === false ? 0 : 1;
-  const left = side + 2, right = side + 2 + Math.ceil(top * 0.45 * cast), up = Math.ceil(side * squash + top * rise) + 2, down = Math.ceil(side * squash + top * 0.16 * cast) + 2;
-  const W = left + right, H = up + down, colour = new Int32Array(W * H).fill(-1), height = new Uint8Array(W * H), shade = new Uint8Array(W * H);
-  const c0 = Math.cos(turn), s0 = Math.sin(turn);
-  for (const l of layers) {
-    const c = Math.cos(turn + l.rot), s = Math.sin(turn + l.rot), r = Math.ceil(Math.hypot(l.w, l.h) / 2) + 1;
-    const bend = Math.round((o.lean || 0) * (l.z / Math.max(1, top)) ** 1.5);
-    const cx = left + Math.round(l.px * c0 - l.py * s0) + bend, cy = up + Math.round((l.px * s0 + l.py * c0) * squash);
-    const put = (ox, oy, shadow) => {
-      const ry = Math.ceil(r * squash);
-      for (let y = Math.max(0, oy - ry); y < Math.min(H, oy + ry); y++) for (let x = Math.max(0, ox - r); x < Math.min(W, ox + r); x++) {
-        const ex = x + 0.5 - ox, ey = (y + 0.5 - oy) / squash;
-        const ix = Math.floor(ex * c + ey * s) + (l.w >> 1), iy = Math.floor(-ex * s + ey * c) + (l.h >> 1);
-        if (ix < 0 || iy < 0 || ix >= l.w || iy >= l.h) continue;
-        const v = l.px_[iy * l.w + ix];
-        if (v < 0) continue;
-        if (shadow) shade[y * W + x] = 1; else { colour[y * W + x] = v; height[y * W + x] = Math.min(250, l.z); }
-      }
-    };
-    put(cx, cy - Math.round(l.z * rise), false);
-    if (cast) put(cx + Math.round(l.z * 0.45), cy + Math.round(l.z * 0.16), true);
-  }
-  // Lit top edges and a dark outline, as Susuki's light pass drew them, but only once and here.
-  const out = colour.slice(), z = height.slice();
-  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
-    const i = y * W + x;
-    if (colour[i] >= 0) {
-      if (!o.glow.has(colour[i]) && o.outline !== false && (colour[i - W] < 0 || height[i - W] + 3 < height[i])) out[i] = scale(colour[i], 1.16);
-    } else if (o.outline !== false) {
-      let low = 255, from = -1;
-      for (const n of [i - 1, i + 1, i - W, i + W]) if (colour[n] >= 0 && height[n] < low) { low = height[n]; from = colour[n]; }
-      if (from >= 0) { out[i] = scale(from, 0.3); z[i] = low; }
-    }
-  }
-  let x0 = W, y0 = H, x1 = 0, y1 = 0;
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const i = y * W + x;
-    if (out[i] >= 0) shade[i] = 0;
-    if (out[i] >= 0 || shade[i]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1); }
-  }
-  if (x1 === 0) return { x: 0, y: 0, w: 0, h: 0, c: [], z: [], s: [] };
-  const w = x1 - x0, h = y1 - y0, f = { x: x0 - left, y: y0 - up, w, h, c: new Int32Array(w * h), z: new Uint8Array(w * h), s: new Uint8Array(w * h) };
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y + y0) * W + x + x0, k = y * w + x; f.c[k] = out[i]; f.z[k] = z[i]; f.s[k] = shade[i]; }
+// One picture, cut to what is in it. Colours are 24-bit, heights are px above its own ground.
+function crop(b) {
+  let x0 = b.W, y0 = b.H, x1 = 0, y1 = 0;
+  for (let y = 0; y < b.H; y++) for (let x = 0; x < b.W; x++) if (b.col[y * b.W + x] >= 0) { x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1); }
+  if (!x1) return { x: 0, y: 0, w: 0, h: 0, c: [], z: [] };
+  const w = x1 - x0, h = y1 - y0, f = { x: x0 - b.left, y: y0 - b.up, w, h, c: new Int32Array(w * h), z: new Uint8Array(w * h) };
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y + y0) * b.W + x + x0; f.c[y * w + x] = b.col[i]; f.z[y * w + x] = b.alt[i]; }
   return f;
 }
 
@@ -142,122 +110,69 @@ function loadObject(name, spec, dirs, art) {
   let def, dir;
   for (const d of dirs) { def = d.json.objects.find(o => o.id === spec.id); if (def) { dir = d.dir; break; } }
   if (!def) fail(`${name}: no object "${spec.id}" in objects.json`);
-  const headings = spec.headings || 64, paints = spec.paints || [0];
-  if (headings > 64 || headings & (headings - 1)) fail(name + ": headings must be 1, 2, 4 ... 64");
-  const swaying = spec.sway || 0, glow = new Set();
-  const frames = [], animated = Math.max(...def.paints[paints[0]].frames.map((_, i) => i + 1), ...def.parts.map(p => p.turn ? 8 : 1));
-  const poses = swaying ? 3 : spec.frames || animated;
-  if (swaying && animated > 1) fail(name + ": an animated object cannot sway as well");
-  let top = def.count, reach = Math.hypot(def.w, def.h) / 2;
-  for (const p of def.parts) { top = Math.max(top, p.z + p.count); reach = Math.max(reach, Math.hypot(p.at[0] - def.w / 2, p.at[1] - def.h / 2) + Math.hypot(p.w, p.h) / 2); }
+  if (def.parts && def.parts.length) fail(`${name}: "${spec.id}" has moving parts; the device draws objects of one part`);
+  const size = spec.size || 1, paints = spec.paints || [0], live = !!spec.live, headings = live ? 0 : spec.headings || 0, glow = new Set(), models = [];
+  if (def.w * size > 255 || def.h * size > 255 || def.count * size > 200) fail(name + " is too big: at most 255 x 255 x 200 px");
+  const frames = live || headings ? spec.frames || def.paints[paints[0]].frames.length : 1;
   for (const n of paints) {
     const paint = def.paints[n];
     if (!paint) fail(`${name}: "${spec.id}" has no paint ${n}`);
     for (const e of paint.emissive) glow.add(join(...e));
-    for (let f = 0; f < poses; f++) {
-      const t = def.loop ? def.loop * f / poses : 0, layers = [];
-      slicesOf(dir, paint.frames[f % paint.frames.length], def.w, def.h, def.count).forEach((px_, z) => px_ && layers.push({ px_, w: def.w, h: def.h, z, px: 0, py: 0, rot: 0 }));
-      def.parts.forEach((p, i) => {
-        const at = v => v ? v[Math.min(v.length - 1, Math.floor(t * def.rate))] : 0;
-        slicesOf(dir, paint.parts[i][f % paint.parts[i].length], p.w, p.h, p.count).forEach((px_, z) => px_ && layers.push({ px_, w: p.w, h: p.h, z: z + p.z + Math.round(at(p.lift)),
-          px: p.at[0] - def.w / 2 + at(p.moveX), py: p.at[1] - def.h / 2 + at(p.moveY), rot: at(p.turn) }));
-      });
-      layers.sort((a, b) => a.z - b.z);
-      const o = { outline: spec.outline, shadow: spec.shadow, glow, lean: swaying ? (f - 1) * swaying : 0 };
-      // The art faces down its sheet; heading 0 is up the screen.
-      for (let h = 0; h < headings; h++) frames.push(bake(layers, reach, top, (h / headings + 0.5 + (spec.front || 0) / 360) * 2 * Math.PI, o, art.squash, art.rise));
-    }
+    for (let f = 0; f < frames; f++) { const m = S.load(dir, def, n, f, size); if (live) m.skin32 = skinOf(m); models.push(m); }
   }
-  let solid = spec.solid !== undefined ? spec.solid : def.solid;
-  if (solid === true) {
-    const base = slicesOf(dir, def.paints[0].frames[0], def.w, def.h, def.count).find(s => s); let a = 0, b = 0;
-    base.forEach((v, i) => { if (v >= 0) { a = Math.max(a, Math.abs(i % def.w - def.w / 2 + 0.5)); b = Math.max(b, Math.abs((i / def.w | 0) - def.h / 2 + 0.5)); } });
-    solid = [Math.ceil(a), Math.ceil(b)];
-  }
-  return { name, headings, poses, paints: paints.length, fps: swaying ? 0 : Math.round(def.fps), sway: !!swaying, top, solid, light: spec.light, frames, glow, see: spec.seeThrough !== undefined ? spec.seeThrough : top > 24 };
+  // "solid" in art.json is in engine units (2 px); an object's own is in its voxels.
+  let solid = spec.solid; const half = v => Math.max(1, Math.round(v * size / 2));
+  if (solid === undefined) solid = Array.isArray(def.solid) ? def.solid.map(half) : typeof def.solid === "number" ? half(def.solid) : def.solid === true ? [half(def.w / 2), half(def.h / 2)] : undefined;
+  const o = { name, spec, def, headings, frames, paints: paints.length, fps: frames > 1 ? Math.round(def.fps) : 0, live, top: def.count * size, solid, light: spec.light, glow, models, pics: [], made: new Map(), tilt: art.tilt || S.TILT };
+  // A picture of one paint, frame and turn (256 to a circle), made when something asks for it.
+  o.picture = (paint, frame, turn) => {
+    const key = [paint, frame, turn].join();
+    if (!o.made.has(key)) { o.made.set(key, o.pics.length); o.pics.push(crop(S.bake(models[paint * frames + frame], (turn / 256 + 0.5) * 2 * Math.PI, { tilt: o.tilt, outline: spec.outline }))); }
+    return o.made.get(key);
+  };
+  for (let p = 0; p < paints.length; p++) for (let f = 0; f < frames; f++) for (let h = 0; h < headings; h++) o.picture(p, f, Math.round(h / headings * 256));
+  return o;
 }
 
-// ---- ground ----------------------------------------------------------------------------------------------------
-const hash = (x, y, s) => { let h = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(s, 1274126177) | 0; h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
-// Smooth noise that repeats every 64 px, so a 2 x 2 block of tiles has no seams.
-function noise(x, y, cell, seed) {
-  const n = 64 / cell, gx = x / cell, gy = y / cell, x0 = Math.floor(gx), y0 = Math.floor(gy), k = v => v * v * (3 - 2 * v), m = v => (v % n + n) % n;
-  const fx = k(gx - x0), fy = k(gy - y0), at = (i, j) => hash(m(x0 + i), m(y0 + j), seed);
-  return (at(0, 0) * (1 - fx) + at(1, 0) * fx) * (1 - fy) + (at(0, 1) * (1 - fx) + at(1, 1) * fx) * fy;
-}
-function groundColour(spec, x, y, seed) {
-  const list = spec.colors, grain = spec.grain === undefined ? 0.35 : spec.grain, big = spec.patch || 16;
-  let v = noise(x, y, big, seed) * 0.7 + noise(x, y, 4, seed + 1) * 0.3;
-  v += (hash((x % 64 + 64) % 64, (y % 64 + 64) % 64, seed + 2) - 0.5) * grain;
-  return hex(list[Math.max(0, Math.min(list.length - 1, Math.floor(((v - 0.5) * 1.5 + 0.5) * list.length)))]);
-}
-
-function buildLevel(name, file, art, objects, tex) {
-  const rows = fs.readFileSync(file, "utf8").replace(/\r/g, "").split("\n").filter(l => l.length && !l.startsWith("//"));
-  const w = Math.max(...rows.map(r => r.length)), h = rows.length, legend = art.legend || {};
-  if (w > 128 || h > 128) fail(`${name}: ${w} x ${h} cells; a level may be 128 x 128`);
+// ---- levels ----------------------------------------------------------------------------------------------------
+const hash = Land.hash;
+function buildLevel(name, file, art, objects, ramps) {
+  const lines = fs.readFileSync(file, "utf8").replace(/\r/g, "").split("\n").filter(l => l.length && !l.startsWith("//")), split = lines.indexOf("heights");
+  const rows = split < 0 ? lines : lines.slice(0, split), high = split < 0 ? [] : lines.slice(split + 1);
+  const w = Math.max(...rows.map(r => r.length)), h = rows.length, legend = art.legend || {}, step = art.hill || 12;
+  if (w < 4 || h < 8 || w > 40 || h > 48) fail(`${name}: ${w} x ${h} cells; a level is 4 x 8 to 40 x 48`);
+  if (high.length && (high.length !== h || high.some(r => r.length < w || /[^0-9]/.test(r)))) fail(name + ": the heights must be as many digits as the map has cells");
   const cell = (x, y) => {
-    const ch = (y >= 0 && y < h && rows[y][x]) || art.outside || " ";
+    const ch = rows[y][x] || art.outside || " ";
     if (!legend[ch]) fail(`${name}: "${ch}" at column ${x + 1}, row ${y + 1} is not in art.json's legend`);
     return legend[ch];
   };
   const spec = (x, y) => { const t = art.tiles[cell(x, y).tile]; if (!t) fail(`${name}: no tile "${cell(x, y).tile}"`); return t; };
-  const same = (x, y, t) => { const n = cell(x, y).tile; return n === t || (art.tiles[n].group && art.tiles[n].group === art.tiles[t].group); };
-  const tiles = Buffer.alloc(w * h), chars = Buffer.alloc(w * h), flags = Buffer.alloc(w * h), things = [], marks = [];
+  const chars = Buffer.alloc(w * h), flags = Buffer.alloc(w * h), things = [], marks = [];
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const here = cell(x, y), t = here.tile, s = spec(x, y), n = y * w + x;
+    const here = cell(x, y), s = spec(x, y), n = y * w + x;
     chars[n] = (rows[y][x] || art.outside || " ").charCodeAt(0);
     flags[n] = s.solid ? 1 : 0;
-    const seed = 7 * Object.keys(art.tiles).indexOf(t) + 11, near = [];
-    if (s.edge) for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if ((i || j) && !same(x + i, y + j, t)) near.push([i, j]);
-    // A road two cells wide gets a broken line down its middle.
-    let lane = 0;
-    if (s.lane) {
-      const r = (i, j) => same(x + i, y + j, t);
-      const tall = r(0, -1) && r(0, 1), wide = r(-1, 0) && r(1, 0);
-      if (tall && !r(-1, 0) && r(1, 0) && !r(2, 0)) lane = 1; else if (tall && !r(1, 0) && r(-1, 0) && !r(-2, 0)) lane = 2;
-      else if (wide && !r(0, -1) && r(0, 1) && !r(0, 2)) lane = 3; else if (wide && !r(0, 1) && r(0, -1) && !r(0, -2)) lane = 4;
-    }
-    const key = [t, x & 1, y & 1, near.join(";"), lane].join("|");
-    if (!tex.ids.has(key)) {
-      const px = new Int32Array(TILE * TILE), e = s.edge;
-      for (let v = 0; v < TILE; v++) for (let u = 0; u < TILE; u++) {
-        const wx = (x & 1) * TILE + u, wy = (y & 1) * TILE + v;
-        let c = groundColour(s, wx, wy, seed);
-        if (near.length) {
-          let d = 99;
-          for (const [i, j] of near) d = Math.min(d, Math.hypot(i < 0 ? u + 0.5 : i > 0 ? TILE - u - 0.5 : 0, j < 0 ? v + 0.5 : j > 0 ? TILE - v - 0.5 : 0));
-          d += (noise(wx, wy, 8, 5) - 0.5) * (e.wobble || 0);
-          if (d < e.width) c = e.into ? groundColour(art.tiles[e.into], wx, wy, 7 * Object.keys(art.tiles).indexOf(e.into) + 11) : hex(e.color);
-          else if (e.line && d < e.width + 1) c = hex(e.line);
-        }
-        const along = lane < 3 ? v : u, across = [99, TILE - 1 - u, u, TILE - 1 - v, v][lane];
-        if (lane && across < 1 && along >= 8 && along < 24) c = hex(s.lane);
-        px[v * TILE + u] = c;
-      }
-      if (tex.list.length === 255) fail("more than 255 different ground tiles");
-      tex.ids.set(key, tex.list.length); tex.list.push(px);
-    }
-    tiles[n] = tex.ids.get(key);
     const add = (o, i, dx, dy, pick) => {
       const id = objects.findIndex(k => k.name === o.object);
       if (id < 0) fail(`${name}: no object "${o.object}"`);
-      const r = k => hash(x * 31 + i, y * 17 + k, 91), any = v => v === undefined || v === "any";
-      things.push({ n, x: Math.round((x + dx) * TILE), y: Math.round((y + dy) * TILE), id, paint: any(o.paint) && (pick || o.paint === "any") ? Math.floor(r(1) * objects[id].paints) : o.paint || 0,
-        turn: o.heading === "any" || (pick && o.heading === undefined) ? Math.floor(r(2) * 256) : Math.round((o.heading === undefined ? 180 : o.heading) / 360 * 256) & 255 });
+      const r = k => hash(x * 31 + i, y * 17 + k, 91), any = v => v === undefined || v === "any", turns = objects[id].spec.turns || 4;
+      things.push({ n, x: Math.round((x + dx) * 32), y: Math.round((y + dy) * 32), id, paint: any(o.paint) && (pick || o.paint === "any") ? Math.floor(r(1) * objects[id].paints) : o.paint || 0,
+        turn: (o.heading === "any" || (pick && o.heading === undefined) ? Math.round((Math.floor(r(2) * turns) + 0.15) * 256 / turns) : Math.round((o.heading === undefined ? 180 : o.heading) / 360 * 256)) & 255 });
     };
-    if (here.object) add(here, 0, 0.5 + (here.dx || 0), 0.5 + (here.dy || 0), false);
-    if (here.mark) marks.push({ mark: here.mark, x: x * TILE + TILE / 2, y: y * TILE + TILE / 2, turn: Math.round((here.heading || 0) / 360 * 65536) & 65535 });
+    for (const o of here.object ? [here] : here.objects || []) add(o, o.dx * 9 + o.dy * 7 || 0, 0.5 + (o.dx || 0), 0.5 + (o.dy || 0), false);
+    if (here.mark) marks.push({ mark: here.mark, x: x * 32 + 16, y: y * 32 + 16, turn: Math.round((here.heading || 0) / 360 * 65536) & 65535 });
     (s.scatter || []).forEach((o, k) => {
-      const want = o.perTile + hash(x, y, 300 + k), clear = near.length ? 0.3 : 0.04;
-      if (!here.object && !here.mark) for (let i = 0; i < Math.floor(want); i++) add(o, i + 10 * k + 1, clear + hash(x, y, 400 + i + 20 * k) * (1 - 2 * clear), clear + hash(x, y, 500 + i + 20 * k) * (1 - 2 * clear), true);
+      const want = o.perTile + hash(x, y, 300 + k);
+      if (!here.object && !here.objects && !here.mark) for (let i = 0; i < Math.floor(want); i++) add(o, i + 10 * k + 1, 0.2 + hash(x, y, 400 + i + 20 * k) * 0.6, 0.2 + hash(x, y, 500 + i + 20 * k) * 0.6, true);
     });
   }
-  // The ground goes on outside the map.
-  const far = legend[art.outside || " "] || fail(`${name}: "outside" is not in the legend`), key = "outside|" + far.tile;
-  if (!tex.ids.has(key)) { const px = new Int32Array(TILE * TILE); for (let v = 0; v < TILE; v++) for (let u = 0; u < TILE; u++) px[v * TILE + u] = groundColour(art.tiles[far.tile], u, v, 7 * Object.keys(art.tiles).indexOf(far.tile) + 11); tex.ids.set(key, tex.list.length); tex.list.push(px); }
   if (things.length > 4096) fail(`${name}: ${things.length} objects; a level may have 4096`);
-  return { name, w, h, outside: tex.ids.get(key), tiles, chars, flags, things, marks };
+  const tilt = (art.tilt || S.TILT) * Math.PI / 180;
+  const still = things.filter(t => objects[t.id].spec.shadow !== false).map(t => ({ m: objects[t.id].models[t.paint * objects[t.id].frames], turn: (t.turn / 256 + 0.5) * 2 * Math.PI, x: t.x * 2, y: t.y * 2 }));
+  const land = Land.draw({ w, h, tiles: art.tiles, tile: (x, y) => cell(x, y).tile, hill: (x, y) => high.length ? +high[y][x] * step : 0 }, still, ramps, Math.sin(tilt), Math.cos(tilt));
+  for (const t of things) { t.alt = Math.round(land.altAt(t.x * 2, t.y * 2)); if (!objects[t.id].live) t.pic = objects[t.id].picture(t.paint, 0, t.turn); }
+  return { name, w, h, chars, flags, things, marks, land };
 }
 
 // ---- letters ---------------------------------------------------------------------------------------------------
@@ -299,81 +214,100 @@ function main() {
   if (!game || !fs.existsSync(path.join(game, "art.json"))) fail("usage: node tools/pack.js games/NAME [--out DIR] [--sheet]");
   const out = args.includes("--out") ? args[args.indexOf("--out") + 1] : path.join(ROOT, "build", path.basename(game));
   const art = JSON.parse(fs.readFileSync(path.join(game, "art.json"), "utf8"));
-  const tilt = (art.tilt || 38) * Math.PI / 180;
-  art.squash = Math.sin(tilt); art.rise = Math.cos(tilt);
-  const dirs = [{ dir: path.join(ROOT, "assets"), json: source }];
+  const tilt = (art.tilt || S.TILT) * Math.PI / 180, squash = Math.sin(tilt), rise = Math.cos(tilt);
+  const dirs = [{ dir: path.join(ROOT, "assets"), json: JSON.parse(fs.readFileSync(path.join(ROOT, "assets/objects.json"), "utf8")) }];
   if (fs.existsSync(path.join(game, "assets/objects.json"))) dirs.unshift({ dir: path.join(game, "assets"), json: JSON.parse(fs.readFileSync(path.join(game, "assets/objects.json"), "utf8")) });
 
+  // Ramps are 16 tones in a row, from shade to light: the engine moves grass up and down them.
+  const ramps = {}, pinned = [];
+  for (const [n, list] of Object.entries(art.ramps || { GREEN: ["#173f34", "#2f6b35", "#5c9a3a", "#b6cf5a"] })) { ramps[n] = ART_FIRST + pinned.length; pinned.push(...blend(list.map(hex), 16)); }
+  const rampEnd = ART_FIRST + pinned.length;
+  if (rampEnd > 81) fail("at most five ramps");
   const objects = Object.entries(art.objects || {}).map(([n, s]) => loadObject(n, s, dirs, art));
-  const tex = { ids: new Map(), list: [] };
-  const levels = Object.entries(art.levels || {}).map(([n, f]) => buildLevel(n, path.join(game, f), art, objects, tex));
+  const levels = Object.entries(art.levels || {}).map(([n, f]) => buildLevel(n, path.join(game, f), art, objects, ramps));
   const font = makeFont(lettersOf(game));
 
-  const count = new Map(), glow = [], pinned = [];
-  for (const o of objects) { for (const g of o.glow) if (!glow.includes(g)) glow.push(g); }
+  const count = new Map(), glow = [];
+  for (const o of objects) for (const g of o.glow) if (!glow.includes(g)) glow.push(g);
   if (glow.length > UI_FIRST - GLOW_FIRST) fail(`${glow.length} glowing colours; the palette has room for ${UI_FIRST - GLOW_FIRST}`);
-  for (const o of objects) for (const f of o.frames) for (const c of f.c) if (c >= 0 && !o.glow.has(c)) count.set(c, (count.get(c) || 0) + 1);
-  for (const px of tex.list) for (const c of px) pinned.push(c, scale(c, DIM));
+  const see = (c, n) => { c &= 0xfcfcfc; count.set(c, (count.get(c) || 0) + n); };
+  for (const o of objects) {
+    for (const f of o.pics) for (const c of f.c) if (c >= 0 && !o.glow.has(c)) see(c, 1);
+    if (o.live) for (let p = 0; p < o.paints; p++) { const own = new Map(); for (const g of o.models[p * o.frames].skin32.groups) for (const r of g) for (const [c] of r.v) own.set(c, (own.get(c) || 0) + 1);
+      for (const [c, n] of own) if (!o.glow.has(c)) for (let l = 2; l < LEVELS; l++) see(lit(c, LEVEL_0 + l * LEVEL_STEP), n * (o.spec.weight || 2) / 2); }
+  }
+  for (const l of levels) for (const c of l.land.view) if (c < 0x1000000) see(c, 0.15);
   for (const c of Object.values(art.colors || {})) pinned.push(hex(c));
   const base = makePalette(count, pinned, GLOW_FIRST - ART_FIRST), palette = new Array(256).fill(0);
   base.forEach((c, i) => palette[ART_FIRST + i] = c); glow.forEach((c, i) => palette[GLOW_FIRST + i] = c); UI.forEach((c, i) => palette[UI_FIRST + i] = hex(c));
   const memo = new Map();
   const index = c => { if (!memo.has(c)) { let b = 0, d = Infinity; base.forEach((p, i) => { const q = apart(p, c); if (q < d) { d = q; b = i; } }); memo.set(c, ART_FIRST + b); } return memo.get(c); };
-  const dim = Buffer.alloc(256);
-  for (let i = 0; i < 256; i++) dim[i] = i >= ART_FIRST && i < ART_FIRST + base.length ? index(scale(palette[i], DIM)) : i >= UI_FIRST ? i : 0;
-
+  const isArt = i => i >= ART_FIRST && i < ART_FIRST + base.length, isRamp = i => i >= ART_FIRST && i < rampEnd, tone = (i, d) => { const t = (i - ART_FIRST) % 16; return i - t + Math.max(0, Math.min(15, t + d)); };
+  // Every colour in shadow, then every colour at each tone of light.
+  const dim = Buffer.alloc(256), remap = Buffer.alloc(256 * LEVELS);
+  for (let i = 0; i < 256; i++) {
+    dim[i] = isRamp(i) ? tone(i, -5) : isArt(i) ? index(lit(palette[i], 0.56)) : i;
+    for (let l = 0; l < LEVELS; l++) { const k = LEVEL_0 + l * LEVEL_STEP; remap[l * 256 + i] = isArt(i) ? index(lit(palette[i], k)) : i; }
+  }
+  // A live voxel keeps the palette colour nearest its own, so tones are looked up from there.
   const parts = []; let size = 0;
   const put = (b, align = 4) => { const gap = (align - size % align) % align; if (gap) { parts.push(Buffer.alloc(gap)); size += gap; } const at = size; parts.push(b); size += b.length; return at; };
-  const HEAD = 72; put(Buffer.alloc(HEAD));
+  const HEAD = 88; put(Buffer.alloc(HEAD));
   const pal = Buffer.alloc(512); palette.forEach((c, i) => pal.writeUInt16LE(to565(c), i * 2));
-  const atPal = put(pal), atDim = put(dim);
+  const ways = Buffer.alloc(96); WAYS.forEach((v, i) => v.forEach((a, k) => ways.writeInt8(Math.round(a * 127), i * 3 + k)));
+  const atPal = put(pal), atDim = put(dim), atRemap = put(remap), atWays = put(ways);
 
-  const defs = Buffer.alloc(objects.length * 24), pictures = [], seen = new Map(); let whole = 0; const cost = [];
+  const defs = Buffer.alloc(objects.length * 24), pictures = [], skins = [], seen = new Map(), cost = [];
+  const store = b => { const id = crypto.createHash("sha1").update(b).digest("hex"); if (!seen.has(id)) seen.set(id, put(b, 1)); return seen.get(id); };
   objects.forEach((o, i) => {
-    const first = pictures.length, before = size;
-    for (const f of o.frames) {
-      const body = [], shade = [];
-      for (let y = 0; y < f.h; y++) for (const [list, on] of [[body, k => f.c[k] >= 0], [shade, k => f.s[k]]]) {
-        const spans = []; let x = 0, last = 0;
+    const before = size; o.first = o.live ? skins.length : pictures.length;
+    for (const f of o.pics) {
+      const body = [], at = [];
+      for (let y = 0; y < f.h; y++) {
+        const spans = []; let x = 0, last = 0, n = 0; if (y % 16 === 0) at.push(body.length);
         while (x < f.w) {
-          while (x < f.w && !on(y * f.w + x)) x++;
+          while (x < f.w && f.c[y * f.w + x] < 0) x++;
           if (x >= f.w) break;
-          const from = x; while (x < f.w && on(y * f.w + x) && x - from < 255) x++;
+          const from = x; while (x < f.w && f.c[y * f.w + x] >= 0 && x - from < 255) x++;
           if (from - last > 255) fail(o.name + " is too wide");
-          spans.push(from - last, x - from); last = x;
-          if (list === body) { for (let k = from; k < x; k++) { const c = f.c[y * f.w + k], g = glow.indexOf(c); spans.push(o.glow.has(c) ? GLOW_FIRST + g : index(c)); } for (let k = from; k < x; k++) spans.push(f.z[y * f.w + k] + 2); }
+          spans.push(from - last, x - from); last = x; n++;
+          for (let k = from; k < x; k++) { const c = f.c[y * f.w + k]; spans.push(o.glow.has(c) ? GLOW_FIRST + glow.indexOf(c) : index(c)); } for (let k = from; k < x; k++) spans.push(f.z[y * f.w + k] + 2);
         }
-        let n = 0; for (let k = 0; k < spans.length;) { n++; k += 2 + (list === body ? 2 * spans[k + 1] : 0); }
-        list.push(n, ...spans);
+        body.push(n, ...spans);
       }
-      const both = Buffer.from(body.concat(shade)), id = crypto.createHash("sha1").update(both).digest("hex");
-      whole += both.length;
-      if (!seen.has(id)) seen.set(id, put(both, 1));
-      pictures.push({ x: f.x, y: f.y, w: f.w, h: f.h, at: seen.get(id), shade: seen.get(id) + body.length });
+      const starts = Buffer.alloc(at.length * 4); at.forEach((v, k) => starts.writeUInt32LE(v, k * 4));
+      pictures.push({ x: f.x, y: f.y, w: f.w, h: f.h, at: store(Buffer.from(body)), rows: put(starts) });
     }
-    cost.push([o.name, size - before]);
-    const d = i * 24, s = o.solid, round = typeof s === "number", l = o.light || {};
-    defs.writeUInt32LE(first, d); defs.writeUInt8(o.headings, d + 4); defs.writeUInt8(o.poses, d + 5); defs.writeUInt8(o.paints, d + 6); defs.writeUInt8(o.fps, d + 7);
-    defs.writeUInt8((o.sway ? 1 : 0) | (o.see ? 2 : 0), d + 8); defs.writeUInt8(Math.min(255, o.top), d + 9); defs.writeUInt8(s ? (round ? 1 : 2) : 0, d + 10);
+    if (o.live) for (const m of o.models) {
+      const k = m.skin32, at = [], bytes = [];
+      for (const g of k.groups) { at.push(bytes.length); for (const r of g) { bytes.push(r.x, r.y, r.z, r.v.length); for (const [c, way] of r.v) bytes.push(o.glow.has(c) ? GLOW_FIRST + glow.indexOf(c) : index(c), way); } }
+      at.push(bytes.length); const body = put(Buffer.from(bytes), 1); skins.push({ w: k.w, h: k.h, n: k.n, at: at.map(v => v + body) });
+    }
+    cost.push([o.name + (o.live ? " (live)" : ` (${o.pics.length} pictures)`), size - before]);
+    const d = i * 24, s = o.solid, round = typeof s === "number", l = o.light || {}, m = o.models[0];
+    defs.writeUInt32LE(o.first, d); defs.writeUInt8(o.headings, d + 4); defs.writeUInt8(o.frames, d + 5); defs.writeUInt8(o.paints, d + 6); defs.writeUInt8(o.fps, d + 7);
+    defs.writeUInt8((o.live ? 1 : 0) | ((o.spec.seeThrough !== undefined ? o.spec.seeThrough : o.top > 44) ? 2 : 0), d + 8); defs.writeUInt8(Math.min(255, o.top), d + 9); defs.writeUInt8(s ? (round ? 1 : 2) : 0, d + 10);
     defs.writeUInt8(s ? (round ? Math.round(s) : s[0]) : 0, d + 11); defs.writeUInt8(s && !round ? s[1] : 0, d + 12);
     defs.writeUInt8(l.radius || 0, d + 13); defs.writeUInt8(l.strength || (l.radius ? 200 : 0), d + 14); defs.writeUInt8(l.z || 0, d + 15);
-    defs.writeUInt16LE(Math.max(...o.frames.map(f => Math.max(-f.x, f.x + f.w, -f.y, f.y + f.h))), d + 16);
+    defs.writeUInt16LE(o.live ? Math.ceil(Math.hypot(m.w, m.h) / 2 + m.n) : Math.max(0, ...o.pics.map(f => Math.max(-f.x, f.x + f.w, -f.y, f.y + f.h))), d + 16);
+    defs.writeUInt8(o.spec.sway || 0, d + 18); defs.writeUInt8(o.spec.shadow === false ? 1 : 0, d + 19);
   });
-  const atDefs = put(defs), frames = Buffer.alloc(pictures.length * 16);
-  pictures.forEach((f, i) => { const d = i * 16; frames.writeInt16LE(f.x, d); frames.writeInt16LE(f.y, d + 2); frames.writeUInt16LE(f.w, d + 4); frames.writeUInt16LE(f.h, d + 6); frames.writeUInt32LE(f.at, d + 8); frames.writeUInt32LE(f.shade, d + 12); });
-  const atFrames = put(frames);
-  const atTiles = put(Buffer.concat(tex.list.map(px => Buffer.from(Array.from(px, index)))), 16);
+  const atDefs = put(defs), frames = Buffer.alloc(pictures.length * 16), skinned = Buffer.alloc(skins.length * 32);
+  pictures.forEach((f, i) => { const d = i * 16; frames.writeInt16LE(f.x, d); frames.writeInt16LE(f.y, d + 2); frames.writeUInt16LE(f.w, d + 4); frames.writeUInt16LE(f.h, d + 6); frames.writeUInt32LE(f.at, d + 8); frames.writeUInt32LE(f.rows, d + 12); });
+  skins.forEach((k, i) => { const d = i * 32; k.at.forEach((v, j) => skinned.writeUInt32LE(v, d + j * 4)); skinned.writeUInt8(k.w, d + 24); skinned.writeUInt8(k.h, d + 25); skinned.writeUInt8(k.n, d + 26); });
+  const atFrames = put(frames), atSkins = put(skinned);
 
-  const names = [...new Set(levels.flatMap(l => l.marks.map(m => m.mark)))].sort();
-  const heads = Buffer.alloc(levels.length * 36);
+  const names = [...new Set(levels.flatMap(l => l.marks.map(m => m.mark)))].sort(), LH = 56;
+  const heads = Buffer.alloc(levels.length * LH), objectBytes = size;
   levels.forEach((l, i) => {
-    const order = l.things.sort((a, b) => a.n - b.n), th = Buffer.alloc(order.length * 8), cells = Buffer.alloc((l.w * l.h + 1) * 2); let k = 0;
+    const order = l.things.sort((a, b) => a.n - b.n), th = Buffer.alloc(order.length * 8), tp = Buffer.alloc(order.length * 2), cells = Buffer.alloc((l.w * l.h + 1) * 2), g = l.land; let k = 0;
     for (let n = 0; n <= l.w * l.h; n++) { while (k < order.length && order[k].n < n) k++; cells.writeUInt16LE(k, n * 2); }
-    order.forEach((t, j) => { th.writeInt16LE(t.x, j * 8); th.writeInt16LE(t.y, j * 8 + 2); th.writeUInt8(t.id, j * 8 + 4); th.writeUInt8(t.paint, j * 8 + 5); th.writeUInt8(t.turn, j * 8 + 6); });
+    order.forEach((t, j) => { th.writeInt16LE(t.x, j * 8); th.writeInt16LE(t.y, j * 8 + 2); th.writeUInt8(t.id, j * 8 + 4); th.writeUInt8(t.paint, j * 8 + 5); th.writeUInt8(t.turn, j * 8 + 6); th.writeUInt8(t.alt, j * 8 + 7); tp.writeUInt16LE(objects[t.id].live ? 65535 : objects[t.id].first + t.pic, j * 2); });
     const mk = Buffer.alloc(l.marks.length * 8);
     l.marks.forEach((m, j) => { mk.writeInt16LE(m.x, j * 8); mk.writeInt16LE(m.y, j * 8 + 2); mk.writeUInt16LE(m.turn, j * 8 + 4); mk.writeUInt16LE(names.indexOf(m.mark), j * 8 + 6); });
-    [put(l.tiles), put(l.chars), put(l.flags), put(cells), put(th), put(mk)].forEach((at, j) => heads.writeUInt32LE(at, i * 36 + 8 + j * 4));
-    heads.writeUInt16LE(l.w, i * 36); heads.writeUInt16LE(l.h, i * 36 + 2); heads.writeUInt16LE(order.length, i * 36 + 4); heads.writeUInt16LE(l.marks.length, i * 36 + 6); heads.writeUInt32LE(l.outside, i * 36 + 32);
+    const map = Buffer.alloc(g.view.length); g.view.forEach((c, j) => map[j] = c >= 0x1000000 ? c - 0x1000000 : index(c)); g.map = map;
+    [l.w, l.h, order.length, l.marks.length, g.W, g.H, g.top, 0].forEach((v, j) => heads.writeUInt16LE(v, i * LH + j * 2));
+    [put(l.chars), put(l.flags), put(cells), put(th), put(tp), put(mk), put(map, 16), put(g.low), put(g.mat), put(g.heights)].forEach((at, j) => heads.writeUInt32LE(at, i * LH + 16 + j * 4));
   });
   const atLevels = put(heads), fb = Buffer.alloc(font.length * 32);
   font.forEach((g, i) => { fb.writeUInt16LE(g.cp, i * 32); fb.writeUInt8(g.adv, i * 32 + 2); g.rows.forEach((r, y) => fb.writeUInt16LE(r, i * 32 + 4 + y * 2)); });
@@ -381,24 +315,26 @@ function main() {
 
   const pack = Buffer.concat(parts);
   pack.write("SUPK", 0); pack.writeUInt32LE(VERSION, 4); pack.writeUInt32LE(pack.length, 8);
-  [objects.length, pictures.length, tex.list.length, levels.length, font.length].forEach((n, i) => pack.writeUInt32LE(n, 12 + i * 4));
-  [atPal, atDim, atDefs, atFrames, atTiles, atLevels, atFont].forEach((n, i) => pack.writeUInt32LE(n, 32 + i * 4));
-  pack.writeUInt32LE(Math.round(art.squash * 65536), 60); pack.writeUInt32LE(Math.round(art.rise * 65536), 64); pack.writeUInt32LE(Math.round(65536 / art.squash), 68);
-  if (pack.length > MAX_BYTES) fail(`the pack is ${(pack.length / 1048576).toFixed(1)} MB; the limit is 5. Use fewer headings, paints or objects`);
+  [objects.length, pictures.length, skins.length, levels.length, font.length, rampEnd].forEach((n, i) => pack.writeUInt32LE(n, 12 + i * 4));
+  [atPal, atDim, atRemap, atWays, atDefs, atFrames, atSkins, atLevels, atFont].forEach((n, i) => pack.writeUInt32LE(n, 36 + i * 4));
+  pack.writeUInt32LE(Math.round(squash * 65536), 72); pack.writeUInt32LE(Math.round(rise * 65536), 76); pack.writeUInt32LE(Math.round(65536 / squash), 80);
 
   fs.mkdirSync(out, { recursive: true });
+  const kb = n => (n / 1024).toFixed(0) + " KB", sheet = args.includes("--sheet");
+  if (sheet) {
+    console.log(cost.sort((a, b) => b[1] - a[1]).map(([n, b]) => `  ${n} ${kb(b)}`).join("\n"));
+    const cell = 200, W = cell * 8, H = cell * objects.length, img = Buffer.alloc(W * H * 3, 0x48);
+    objects.forEach((o, i) => { for (let k = 0; k < 8; k++) { const f = crop(S.bake(o.models[0], (k / 8 + 0.5) * 2 * Math.PI, { tilt: o.tilt, outline: o.spec.outline })); for (let y = 0; y < f.h; y++) for (let x = 0; x < f.w; x++) {
+      const n = y * f.w + x, c = f.c[n] >= 0 ? (o.glow.has(f.c[n]) ? f.c[n] : palette[index(f.c[n])]) : -1, X = k * cell + 100 + f.x + x, Y = i * cell + 150 + f.y + y;
+      if (c >= 0 && X >= k * cell && X < (k + 1) * cell && Y >= i * cell && Y < (i + 1) * cell) Buffer.from(rgb(c)).copy(img, (Y * W + X) * 3); } } });
+    writePng(path.join(out, "sheet.png"), W, H, img);
+    for (const l of levels) { const px = Buffer.alloc(l.land.map.length * 3); l.land.map.forEach((c, i) => { const v = rgb(palette[c]); px[i * 3] = v[0]; px[i * 3 + 1] = v[1]; px[i * 3 + 2] = v[2]; }); writePng(path.join(out, `map-${l.name}.png`), l.land.W, l.land.H, px); }
+  }
+  if (pack.length > MAX_BYTES) fail(`the pack is ${(pack.length / 1048576).toFixed(1)} MB; the limit is 5. Use a smaller level, or fewer paints, turns or objects`);
   fs.writeFileSync(path.join(out, "pack.bin"), pack);
   const list = (kind, names) => names.length ? `enum {\n${names.map((n, i) => `    ${kind}_${n} = ${i},`).join("\n")}\n};\n` : "";
   fs.writeFileSync(path.join(out, "pack.h"), `// Written by tools/pack.js. Do not edit.\n#pragma once\n` + list("OBJ", objects.map(o => o.name)) + list("LEVEL", levels.map(l => l.name)) + list("MARK", names) +
     Object.entries(art.colors || {}).map(([n, c]) => `#define COLOR_${n} ${index(hex(c))}\n`).join(""));
-  console.log(`${path.basename(game)}: ${(pack.length / 1024).toFixed(0)} KB, ${objects.length} objects (${pictures.length} pictures, ${(whole / 1024).toFixed(0)} KB before sharing), ${tex.list.length} tiles, ${font.length} letters, ${base.length} colours from ${count.size}`);
-  if (args.includes("--sheet")) {
-    console.log(cost.sort((a, b) => b[1] - a[1]).map(([n, b]) => `  ${n} ${(b / 1024).toFixed(0)} KB`).join("\n"));
-    const cell = 96, W = cell * 8, H = cell * objects.length, img = Buffer.alloc(W * H * 3, 0x48);
-    objects.forEach((o, i) => { for (let k = 0; k < 8; k++) { const f = o.frames[Math.floor(k * o.headings / 8)]; for (let y = 0; y < f.h; y++) for (let x = 0; x < f.w; x++) {
-      const n = y * f.w + x, c = f.c[n] >= 0 ? (o.glow.has(f.c[n]) ? f.c[n] : palette[index(f.c[n])]) : f.s[n] ? 0x252525 : -1, X = k * cell + 40 + f.x + x, Y = i * cell + 72 + f.y + y;
-      if (c >= 0 && X >= k * cell && X < (k + 1) * cell && Y >= i * cell && Y < (i + 1) * cell) Buffer.from(rgb(c)).copy(img, (Y * W + X) * 3); } } });
-    writePng(path.join(out, "sheet.png"), W, H, img);
-  }
+  console.log(`${path.basename(game)}: ${kb(pack.length)}, of which objects ${kb(objectBytes)} (${pictures.length} pictures, ${skins.length} live), levels ${levels.map(l => `${l.w} x ${l.h}`).join(", ")}, ${font.length} letters, ${base.length} colours from ${count.size}`);
 }
 main();

@@ -7,10 +7,10 @@ static uint32_t hidden[4096 / 32];
 
 bool su_pack_open(const void *data, size_t size) {
     const su_pack *h = data;
-    if (!data || ((uintptr_t)data & 3) || size < sizeof *h || memcmp(h->magic, "SUPK", 4) || h->version != 1 || h->size > size) return false;
+    if (!data || ((uintptr_t)data & 3) || size < sizeof *h || memcmp(h->magic, "SUPK", 4) || h->version != 2 || h->size > size) return false;
     const uint8_t *b = data;
-    su_p = (struct su_open){ .base = b, .head = h, .palette = (const uint16_t *)(b + h->at_palette), .dim = b + h->at_dim,
-        .defs = (const su_def *)(b + h->at_defs), .pics = (const su_pic *)(b + h->at_pics), .tex = b + h->at_tiles, .letters = (const su_letter *)(b + h->at_letters) };
+    su_p = (struct su_open){ .base = b, .head = h, .palette = (const uint16_t *)(b + h->at_palette), .dim = b + h->at_dim, .remap = b + h->at_remap, .ways = (const int8_t *)(b + h->at_ways), .skins = (const su_skin *)(b + h->at_skins),
+        .defs = (const su_def *)(b + h->at_defs), .pics = (const su_pic *)(b + h->at_pics), .letters = (const su_letter *)(b + h->at_letters) };
     return true;
 }
 
@@ -20,9 +20,10 @@ void su_level_open(int level) {
     const uint8_t *b = su_p.base;
     const su_level_head *l = (const su_level_head *)(b + su_p.head->at_levels) + level;
     su_p.w = l->w; su_p.h = l->h; su_p.nthings = l->things; su_p.nmarks = l->marks;
-    su_p.tiles = b + l->tiles; su_p.chars = b + l->chars; su_p.flags = b + l->flags;
+    su_p.vw = l->vw; su_p.vh = l->vh; su_p.top = l->top;
+    su_p.map = b + l->map; su_p.low = b + l->low; su_p.mat = b + l->mat; su_p.heights = b + l->heights; su_p.thing_pics = (const uint16_t *)(b + l->pic);
+    su_p.chars = b + l->chars; su_p.flags = b + l->flags;
     su_p.cells = (const uint16_t *)(b + l->cells); su_p.things = (const su_thing *)(b + l->thing); su_p.marks = (const su_mark *)(b + l->mark);
-    su_p.beyond = su_p.tex + (l->outside << 10);
     memset(hidden, 0, sizeof hidden);
     su_world_reset();
 }
@@ -31,6 +32,16 @@ int su_level_w(void) { return su_p.w; }
 int su_level_h(void) { return su_p.h; }
 static bool inside(int x, int y) { return x >= 0 && y >= 0 && x < su_p.w && y < su_p.h; }
 int su_cell(int x, int y) { return inside(x, y) ? su_p.chars[y * su_p.w + x] : 0; }
+
+// Heights are stored every 16 px (8 units) in half px, and the land between them is a smooth sheet.
+fx SU_HOT su_ground(fx x, fx y) {
+    if (!su_p.heights) return 0;
+    const int w = su_p.w * 4 + 1;
+    x = su_clamp(x, 0, su_fx(su_p.w * SU_TILE) - 1); y = su_clamp(y, 0, su_fx(su_p.h * SU_TILE) - 1);
+    const uint8_t *p = su_p.heights + (y >> 19) * w + (x >> 19);
+    int a = (x >> 11) & 255, b = (y >> 11) & 255;
+    return ((p[0] * (256 - a) + p[1] * a) * (256 - b) + (p[w] * (256 - a) + p[w + 1] * a) * b) >> 2;
+}
 int su_thing_count(void) { return su_p.nthings; }
 const su_thing *su_thing_at(int i) { return &su_p.things[i]; }
 bool su_thing_hidden(int i) { return hidden[i >> 5] >> (i & 31) & 1; }

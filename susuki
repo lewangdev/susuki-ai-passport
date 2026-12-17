@@ -19,7 +19,7 @@ need_game() { [[ -f "games/${1:-}/art.json" ]] || { echo "No game \"${1:-}\". Th
 host() {            # host NAME: builds build/NAME/play when something it needs is newer
     local name="$1" out="build/$1" window=()
     mkdir -p "$out"
-    if [[ ! -f "$out/pack.bin" || -n "$(find "games/$name" assets/objects.json tools/pack.js fonts -newer "$out/pack.bin" -type f -print -quit)" ]]; then node tools/pack.js "games/$name" --out "$out"; fi
+    if [[ ! -f "$out/pack.bin" || -n "$(find "games/$name" assets/objects.json tools/pack.js tools/stack.js tools/land.js fonts -newer "$out/pack.bin" -type f -print -quit)" ]]; then node tools/pack.js "games/$name" --out "$out"; fi
     if [[ ! -x "$out/play" || -n "$(find "games/$name" engine port/host "$out/pack.h" susuki -newer "$out/play" -type f -print -quit)" ]]; then
         [[ "$(uname)" == Darwin ]] && window=(-DSU_WINDOW -fobjc-arc port/host/window_mac.m -framework Cocoa -framework AudioToolbox)
         "${CC:-cc}" -std=gnu11 -O2 -g -Wall -Wextra -Werror ${SU_CFLAGS:-} -Iengine/include -Iengine/src -Iport/host -I"$out" "games/$name"/*.c engine/src/*.c port/host/host.c ${window[@]+"${window[@]}"} -o "$out/play"

@@ -5,38 +5,48 @@
 ## 物体 objects
 
 ```json
-"LAMP": { "id": "lantern", "paints": [0, 1], "headings": 16, "solid": 5, "light": { "radius": 58, "strength": 210, "z": 18 } }
+"VAN": { "id": "mail-van-hd", "live": true, "weight": 6 },
+"LAMP": { "id": "lamp-post-hd", "light": { "radius": 66, "strength": 225, "z": 50 } }
 ```
+
+一个体素对应屏幕上一个像素。世界单位是 2 像素，所以 46 × 80 的车在代码里约为 23 × 40。
 
 | 字段 | 含义 |
 | --- | --- |
 | `id` | `assets/objects.json` 里的名字。游戏自带的 `assets/` 优先 |
+| `live` | 会移动的东西设为 `true`。存下表面体素，运行时按任意姿态合成，`su_draw` 会让它贴着坡面 |
 | `paints` | 用哪几种配色，默认 `[0]` |
-| `headings` | 预先画多少个朝向，1 到 64 之间的 2 的幂，默认 64。常转动的用 64，树用 32，圆的东西用 8 或 16 |
-| `solid` | 挡路的范围。数字是半径，`[16, 2]` 是半宽和半深，`true` 按最底层切片推算 |
-| `light` | 自带灯光：半径、强度（0 到 240）和高度 |
-| `sway` | 随风摆动的像素数，用于草。不能和动画同时使用 |
+| `size` | 放大倍数。公共 `assets/` 里的素材按半尺寸画，用 2 |
+| `solid` | 挡路的范围，单位是世界单位。数字是半径，`[16, 2]` 是半宽和半深，0 表示不挡。默认用素材自带的 |
+| `light` | 自带灯光：半径（世界单位）、强度（0 到 240）和高度（像素） |
+| `sway` | 树顶随风摆动的大致像素数 |
+| `turns` | 朝向为 `any` 时有几种，默认 4。越多越占空间 |
+| `headings` | 不用 `live` 又要在代码里画的物体，预先画多少个朝向 |
+| `weight` | 调色板更照顾它，用于主角 |
 | `outline`、`shadow` | 设为 `false` 可去掉描边或影子 |
-| `seeThrough` | 挡住主角时是否变透明。高于 24 层的默认会变 |
-| `front` | 美术正面不朝下时，补上的角度 |
+| `seeThrough` | 挡住主角时是否变透明。高于 44 层的默认会变 |
 
-`./susuki sheet NAME` 会画出每个物体的八个朝向，并列出各自占多少空间。占用大致是 朝向数 × 动画帧数 × 配色数，整包上限 5 MB。
+关卡里摆放的物体按用到的朝向各画一张，受光和影子都已画好。影子属于地面，用 `su_thing_hide` 藏起物体后仍会留下，会被捡走的东西应设 `"shadow": false`。带活动部件（parts）的素材不能用。
+
+`./susuki sheet NAME` 会画出每个物体的八个朝向（`sheet.png`）和整张地面（`map-*.png`），并列出各自占多少空间。
 
 ## 地面 tiles
 
 ```json
-"ROAD": { "colors": ["#4b5063", "#525769"], "grain": 0.9, "patch": 32, "lane": "#e0cf9a", "edge": { "color": "#a9a7a6", "width": 3, "line": "#33384a" } }
+"GRASS": { "style": "grass", "base": true, "long": 2, "flowers": 2, "scatter": [{ "object": "BUSH", "perTile": 0.12 }] },
+"ROAD": { "style": "road", "layer": 2, "colors": ["#555b70", "#686e84"], "lane": "#f2dc9c", "curb": "#c9c1ae", "round": 22 }
 ```
 
-- `colors` 从暗到亮，用噪声混合。`grain` 是颗粒感，`patch` 是色块大小（像素）。
-- `edge` 处理与其他地面相接的边。`into` 让另一种地面自然侵入，`color` 画一条镶边，`wobble` 让边缘起伏。
-- `lane` 给两格宽的路画虚线。`solid` 表示不能走，例如水。
-- `group` 相同的地面之间不画边。
-- `scatter` 按密度撒物体：`[{ "object": "GRASS", "perTile": 0.7 }]`。
+- `style` 决定画法：`grass` 草地，`road` 道路，`paving` 石板，`water` 水面，其他值是普通泥土。
+- `base` 是铺底的一种。其余按 `layer` 从小到大叠上去，`joins` 列出的地面视为同一片，中间不留边。
+- `round` 是转角半径，`inset` 向内收多少，`wobble` 让边缘起伏，单位都是像素。
+- 草地用 `ramps` 里的 16 级色阶（`ramp` 指定名字，默认 `GREEN`），引擎靠它画出风吹过的明暗。`long` 是草的长度，1 到 3。
+- `lane` 给两格宽的路画虚线，`curb` 画路沿。`solid` 表示不能走，例如水。
+- `scatter` 按密度撒物体。
 
 ## 关卡 levels 与图例 legend
 
-关卡里一个字符是 32 × 32 像素的一格，`//` 开头的行是注释。图例说明每个字符的意思：
+关卡里一个字符是 32 × 32 世界单位的一格，`//` 开头的行是注释。图例说明每个字符的意思：
 
 ```json
 ".": { "tile": "MEADOW" },
@@ -44,11 +54,16 @@
 "S": { "tile": "PATH", "mark": "START", "heading": 90 }
 ```
 
-`heading` 以度为单位，0 朝北，顺时针增加，物体默认 180（朝南）。`mark` 是代码用 `su_mark_find` 查找的位置。`su_cell(x, y)` 返回那一格的原始字符，所以同一个字符也能承载规则，例如《夜班邮差》用 `^v<>` 表示车道方向。`outside` 指定地图以外是什么。
+`heading` 以度为单位，0 朝北，顺时针增加，物体默认 180（朝南，正对镜头）。房屋转开 15 到 20 度能同时露出两面墙，立体感强得多。`mark` 是代码用 `su_mark_find` 查找的位置。`su_cell(x, y)` 返回那一格的原始字符，所以同一个字符也能承载规则，例如《夜班邮差》用 `^v<>` 表示车道方向。
+
+地图之后写一行 `heights`，再写同样大小的一片数字，就是每格的高度，单位是 `hill` 像素，默认 12。相邻格子之间平滑过渡。房屋周围的格子高度要一致。想让车飞起来，就让路上的一格比两边高 2。
+
+关卡至少 4 × 8 格，镜头不会拍到地图以外，边上三格最好种树。
 
 ## 其他设置
 
-- `tilt` 是镜头俯角，默认 38 度。越小越接近平视，物体显得越高。
+- `tilt` 是镜头俯角，默认 40 度。
+- `ramps` 是草地色阶，从暗到亮写 2 到 5 个颜色。
 - `colors` 里的颜色会保留在调色板中，代码里用 `COLOR_名字`。
 
 全部美术量化到 207 色，另有最多 32 种发光色和 16 种固定的界面色。
@@ -63,6 +78,8 @@ node tools/export.js --out games/NAME/assets games/NAME/art.html
 
 没有在这里找到的物体会继续从公共的 `assets/` 读取。两个页面的物体要一次导出，写在同一条命令里，否则后一次会覆盖 `objects.json`。
 
-《夜班邮差》是现成的例子：`games/night-post/art/street.html` 和 `houses.html` 里的 12 个物体由 Codex 编写，参考的是原项目 `art/` 的画法、配色和渲染图；神社、鸟居、树、草和石头仍是原项目的素材。
+用 `node tools/view.js OUT.png games/NAME/assets ID` 查看八个朝向的实际效果，加 `--night` 看夜景。只画材质和固有色，不要自己画明暗，受光由打包工具和引擎计算；屋檐、窗框、轮拱这类真实的凹凸才会产生立体感。
+
+《夜班邮差》是现成的例子：`games/night-post/art/` 的 `vehicles.html`、`buildings.html` 和 `nature.html` 里共 23 个物体由 Codex 编写，参考的是原项目 `art/` 的画法。
 
 从零画新东西时可以参考 [sprite-stack-object](https://github.com/andthattoo/sprite-stack-object-skill)。

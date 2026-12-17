@@ -5,7 +5,11 @@ static const uint8_t small[95][5] = {
 #include "small.inc"
 };
 
-void su_pixel(int x, int y, int c) { if (x >= 0 && y >= 0 && x < SU_W && y < SU_H) su_fb[y][x] = (uint8_t)c; }
+void su_pixel(int x, int y, int c) {
+    if (x < 0 || y < 0 || x >= SU_W || y >= SU_H) return;
+    uint8_t *p = &su_fb[y * 2][x * 2];
+    p[0] = p[1] = p[SU_PX_W] = p[SU_PX_W + 1] = (uint8_t)c;
+}
 
 static bool cut(int *x, int *y, int *w, int *h) {
     if (*x < 0) { *w += *x; *x = 0; }
@@ -16,12 +20,12 @@ static bool cut(int *x, int *y, int *w, int *h) {
 }
 
 void su_rect(int x, int y, int w, int h, int c) {
-    if (cut(&x, &y, &w, &h)) for (; h > 0; h--, y++) memset(&su_fb[y][x], c, (size_t)w);
+    if (cut(&x, &y, &w, &h)) for (y *= 2, h *= 2; h > 0; h--, y++) memset(&su_fb[y][x * 2], c, (size_t)w * 2);
 }
 
 // Glowing and UI colours have no darker twin, so they go to a dark one.
 void su_dim(int x, int y, int w, int h) {
-    if (cut(&x, &y, &w, &h)) for (; h > 0; h--, y++) for (int i = x; i < x + w; i++) { int c = su_fb[y][i]; su_fb[y][i] = c >= SU_BLACK ? SU_INK : su_p.dim[c]; }
+    if (cut(&x, &y, &w, &h)) for (y *= 2, h *= 2; h > 0; h--, y++) for (int i = x * 2; i < (x + w) * 2; i++) { int c = su_fb[y][i]; su_fb[y][i] = c >= SU_BLACK ? SU_INK : su_p.dim[c]; }
 }
 
 void su_panel(int x, int y, int w, int h) {

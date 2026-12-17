@@ -14,7 +14,7 @@ size_t su_port_fetch(const char *g, void *d, size_t n) { (void)g; (void)d; (void
 
 typedef struct { uint64_t sum; uint32_t most; } cost;
 static void add(cost *c, uint32_t n) { c->sum += n; if (n > c->most) c->most = n; }
-static WORD_ALIGNED_ATTR uint16_t strip[SU_W * 2 * 16];
+static WORD_ALIGNED_ATTR uint16_t strip[SU_PX_W * 16];
 static int16_t pcm[256];
 
 void app_main(void) {
@@ -26,7 +26,7 @@ void app_main(void) {
     su_big_endian = true;
     su_boot(1, 0);
     su_filter f = { -1, -1, 0 };
-    cost tick = { 0 }, draw = { 0 }, scan = { 0 }, sound = { 0 }, all = { 0 };
+    cost tick = { 0 }, ahead = { 0 }, draw = { 0 }, scan = { 0 }, sound = { 0 }, all = { 0 };
     const int pictures = 900;
     for (int n = 0; n < pictures; n++) {
         uint32_t whole = 0, t = esp_cpu_get_cycle_count(), u;
@@ -38,13 +38,17 @@ void app_main(void) {
             for (int i = 0; i < SU_KEYS; i++) raw[i] = i == key;
             t = esp_cpu_get_cycle_count(); su_step(raw); u = esp_cpu_get_cycle_count() - t; add(&tick, u); whole += u;
         }
+        uint32_t lit = 0, early = 0;                              // as the device does it: the last picture goes out, and the next one's ground is drawn behind it
+        if (n) for (int y = 0; y < SU_PX_H; y += 16) {
+            t = esp_cpu_get_cycle_count(); su_scan(y, 16, strip); u = esp_cpu_get_cycle_count(); lit += u - t; su_ahead(y + 16); early += esp_cpu_get_cycle_count() - u;
+        }
+        add(&scan, lit); add(&ahead, early); whole += lit + early;
         t = esp_cpu_get_cycle_count(); su_render(); u = esp_cpu_get_cycle_count() - t; add(&draw, u); whole += u;
-        t = esp_cpu_get_cycle_count(); for (int y = 0; y < SU_H; y += 8) su_scan(y, 8, strip); u = esp_cpu_get_cycle_count() - t; add(&scan, u); whole += u;
         t = esp_cpu_get_cycle_count(); su_render_audio(pcm, 256); u = esp_cpu_get_cycle_count() - t; add(&sound, u);
         add(&all, whole + u * 2);
         if (n % 50 == 49) vTaskDelay(1);
     }
-    const struct { const char *name; cost *c; int per; } rows[] = { { "tick", &tick, SU_FRAME_TICKS }, { "draw", &draw, 1 }, { "scan", &scan, 1 }, { "sound", &sound, 1 }, { "picture", &all, 1 } };
-    for (int i = 0; i < 5; i++) printf("PERF %s %lu %lu\n", rows[i].name, (unsigned long)(rows[i].c->sum / (uint64_t)(pictures * rows[i].per)), (unsigned long)rows[i].c->most);
+    const struct { const char *name; cost *c; int per; } rows[] = { { "tick", &tick, SU_FRAME_TICKS }, { "scan", &scan, 1 }, { "ground", &ahead, 1 }, { "draw", &draw, 1 }, { "sound", &sound, 1 }, { "picture", &all, 1 } };
+    for (int i = 0; i < 6; i++) printf("PERF %s %lu %lu\n", rows[i].name, (unsigned long)(rows[i].c->sum / (uint64_t)(pictures * rows[i].per)), (unsigned long)rows[i].c->most);
     puts("PERF end");
 }

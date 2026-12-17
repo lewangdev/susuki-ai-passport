@@ -15,7 +15,7 @@ static void start(int scene) {
     hero.x = su_fx(at.x); hero.y = su_fx(at.y); hero.heading = at.heading; hero.walking = true;
     found = lanterns = 0;
     for (int i = 0; i < su_thing_count(); i++) if (su_thing_at(i)->obj == OBJ_LANTERN && lanterns < 32) seen[lanterns++] = false;
-    su_sky(5, 0x40508c, 0xffe6b8);
+    su_sky(9, 0x54489a, 0xffe0b0);
     su_music("t92 l8 v34 w2 o4 e4 g a b4. a g4 e4 d2 e4 g a b4 > d4 < b1", "t92 v26 w3 o2 e1 c1 e1 g1", NULL);
 }
 
@@ -24,7 +24,7 @@ static void tick(const su_input *in) {
     if (in->down[SU_DOWN]) hero.heading += SU_DEG(2.4);       // turn right
     if (in->hit[SU_OK]) hero.walking = !hero.walking;
     if (hero.walking) {
-        hero.x += su_ahead_x(hero.heading, FX(0.8)); hero.y += su_ahead_y(hero.heading, FX(0.8));
+        hero.x += su_ahead_x(hero.heading, FX(0.6)); hero.y += su_ahead_y(hero.heading, FX(0.6));
         su_slide(&hero.x, &hero.y, 6);
     }
     for (int i = 0, n = 0; i < su_thing_count(); i++) {
@@ -37,7 +37,7 @@ static void tick(const su_input *in) {
         }
         n++;
     }
-    su_cam.x = hero.x; su_cam.y = hero.y; su_cam.heading = hero.heading; su_cam.clear = 24;
+    su_cam.x = hero.x; su_cam.y = hero.y; su_cam.clear = 1;
 }
 
 static void draw(void) {

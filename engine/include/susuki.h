@@ -1,13 +1,15 @@
 // Susuki for AI Passport: a pixel-art game engine for an ESP32-C3 with a 240 x 320 screen and three buttons.
 //
-// The picture is 120 x 160 and every pixel is shown as 2 x 2. The world is in px: x right, y down, `alt` is height
-// above the ground. Nothing here uses floating point (the chip has none) or allocates memory after start.
+// The picture is 240 x 320, seen by a camera that looks down at the ground at a slant (40 degrees) and never turns:
+// what drives or walks turns under it. One unit of the world is two pixels: x right (east), y toward the viewer (south),
+// heights up. The UI has a grid of its own, 120 x 160, where every dot is 2 x 2 pixels.
+// Nothing here uses floating point (the chip has none) or allocates memory after start.
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
-enum { SU_W = 120, SU_H = 160, SU_ZOOM = 2, SU_TICK_HZ = 60, SU_FRAME_TICKS = 2, SU_RATE = 16000, SU_TILE = 32 };
+enum { SU_W = 120, SU_H = 160, SU_PX_W = 240, SU_PX_H = 320, SU_TICK_HZ = 60, SU_FRAME_TICKS = 2, SU_RATE = 16000, SU_TILE = 32 };
 
 // ---- numbers -----------------------------------------------------------------------------------------------------
 typedef int32_t fx;        // 16.16 fixed point
@@ -77,14 +79,14 @@ void su_awake(void);                      // counts as a key press for idle_secs
 typedef struct {
     uint32_t first;
     uint8_t headings, frames, paints, fps, flags, top, solid, solid_a, solid_b, light_radius, light_strength, light_z;
-    uint16_t reach, pad[3];
+    uint16_t reach; uint8_t sway, no_shadow, pad[4];
 } su_def;
-typedef struct { int16_t x, y; uint8_t obj, paint, turn, pad; } su_thing;
+typedef struct { int16_t x, y; uint8_t obj, paint, turn, alt; } su_thing;      // alt: px of the ground it stands on
 typedef struct { int16_t x, y; su_ang heading; uint16_t id; } su_mark;
 bool su_pack_open(const void *data, size_t size);       // the ports call this
 const su_def *su_def_of(int obj);
 void su_level_open(int level);
-int su_level_w(void);                                   // in cells of 32 px
+int su_level_w(void);                                   // in cells of 32 units
 int su_level_h(void);
 int su_cell(int cx, int cy);                            // the letter in the level file, 0 outside it
 bool su_mark_find(int mark, int n, su_mark *out);       // the nth of a kind, in reading order
@@ -92,30 +94,36 @@ int su_thing_count(void);
 const su_thing *su_thing_at(int i);
 void su_thing_hide(int i, bool hidden);                 // picked up, broken ... until the level is opened again
 bool su_thing_hidden(int i);
+fx su_ground(fx x, fx y);                               // how high the ground is there, in units
+
 
 // ---- camera and sky ----------------------------------------------------------------------------------------------
 typedef struct {
     fx x, y;                 // the place in the world ...
-    int ax, ay;              // ... and where in the picture it is shown (60, 104 at the start)
-    su_ang heading;          // this way is up the screen; drawn in 64 steps
+    int ax, ay;              // ... and where on the UI grid it is shown (60, 92 at the start). The picture stays inside the map
     int shake;               // px, dies down by itself
-    int clear;               // what stands in front of somebody this tall at x, y turns see-through. 0 is off
+    int clear;               // what stands in front of somebody at x, y turns see-through round them. 0 is off
 } su_camera;
-extern su_camera su_cam;
-bool su_project(fx x, fx y, int alt, int *sx, int *sy);  // false when far outside the picture
-// How bright the world is where no lamp shines (0..15), and the colour of shade and of light, as 0xrrggbb.
+extern su_camera su_cam;     // set it in tick(): the ports draw the ground of the next picture early
+bool su_project(fx x, fx y, int alt, int *sx, int *sy);  // to the UI grid; alt is above the ground. false when far outside
+// How bright the world is where no lamp shines (0..15; 15 is the cheapest), and the colour of shade and of light, as 0xrrggbb.
 void su_sky(int bright, uint32_t shade, uint32_t light);
 
 // ---- drawing, in this order: su_world, su_draw ..., su_glow ..., then the UI -------------------------------------
-typedef enum { SU_PLAIN = 0, SU_FLASH = 1, SU_GHOST = 2, SU_NO_SHADOW = 4 } su_look;
+typedef enum { SU_PLAIN = 0, SU_FLASH = 1, SU_GHOST = 2, SU_NO_SHADOW = 4, SU_STIFF = 8 } su_look;      // SU_STIFF: grass does not bend for it
 void su_clear(int colour);                               // for screens without a world
-void su_world(void);                                     // ground, and what stands in the level
-void su_draw(int obj, int paint, fx x, fx y, int alt, su_ang heading, int frame, int look);
+void su_world(void);                                     // ground, grass, water, and what stands in the level
+// An object at a place. A "live" one (art.json) lies on the slope under it; others need "headings".
+void su_draw(int obj, int paint, fx x, fx y, fx alt, su_ang heading, int frame, int look);
+// A live object in any pose: pitch lifts its nose, roll lowers its right side. They are added to nothing: start from su_lie.
+typedef struct { fx x, y, alt; su_ang heading; int pitch, roll; } su_pose;      // alt is above the ground; angles as in su_ang
+void su_lie(int obj, su_pose *p);                        // sets pitch and roll to the slope under it
+void su_draw_pose(int obj, int paint, const su_pose *p, int frame, int look);
 int su_frame(int obj);                                   // the frame of its animation now, at the speed it was drawn for
 void su_glow(fx x, fx y, int z, int radius, int strength);              // 0..240
 void su_beam(fx x, fx y, su_ang heading, int length, int strength);     // a headlight
 typedef struct { fx x, y, z, vx, vy, vz; int16_t life; uint8_t colour, size; int8_t pull; } su_bit;
-void su_puff(fx x, fx y, int z, int n, int colour, fx speed, int life, int pull);   // n particles; pull is gravity
+void su_puff(fx x, fx y, int z, int n, int colour, fx speed, int life, int pull);   // n particles, z above the ground; pull is gravity
 void su_rain(int amount);                                // 0..60 drops
 
 // ---- UI ----------------------------------------------------------------------------------------------------------
@@ -163,5 +171,5 @@ bool su_save(int version, const void *data, size_t size);
 bool su_load(int version, void *data, size_t size);
 
 // ---- counters, for --bench ---------------------------------------------------------------------------------------
-typedef struct { uint32_t pictures, pixels, shade, lamps, missing_letters; } su_counts;
+typedef struct { uint32_t pictures, pixels, voxels, blades, lamps, missing_letters; } su_counts;
 extern su_counts su_count;                               // of the last picture; missing_letters adds up

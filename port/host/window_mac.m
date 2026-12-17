@@ -4,7 +4,7 @@
 #import <AudioToolbox/AudioToolbox.h>
 #include "host.h"
 
-static uint16_t pixels[SU_H * 2][SU_W * 2];
+static uint16_t pixels[SU_PX_H][SU_PX_W];
 static int key = -1; static unsigned key_code; static bool tilting;
 static su_filter filter = { -1, -1, 0 };
 
@@ -46,16 +46,16 @@ static void fill(void *ctx, AudioQueueRef q, AudioQueueBufferRef b) {
     }
     if (!any) return;
     self.lit = su_render();
-    if (self.lit) for (int y = 0; y < SU_H; y += 8) su_scan(y, 8, pixels[y * 2]);
+    if (self.lit) for (int y = 0; y < SU_PX_H; y += 16) su_scan(y, 16, pixels[y]);
     self.needsDisplay = YES;
 }
 - (void)drawRect:(NSRect)r {
     [NSColor.blackColor setFill]; NSRectFill(r);
     if (!self.lit) return;
-    static uint32_t argb[SU_H * 2][SU_W * 2];
-    for (int y = 0; y < SU_H * 2; y++) for (int x = 0; x < SU_W * 2; x++) { unsigned p = pixels[y][x]; argb[y][x] = (p >> 11) * 255 / 31 << 16 | (p >> 5 & 63) * 255 / 63 << 8 | (p & 31) * 255 / 31; }
+    static uint32_t argb[SU_PX_H][SU_PX_W];
+    for (int y = 0; y < SU_PX_H; y++) for (int x = 0; x < SU_PX_W; x++) { unsigned p = pixels[y][x]; argb[y][x] = (p >> 11) * 255 / 31 << 16 | (p >> 5 & 63) * 255 / 63 << 8 | (p & 31) * 255 / 31; }
     CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-    CGContextRef c = CGBitmapContextCreate(argb, SU_W * 2, SU_H * 2, 8, SU_W * 8, cs, (CGBitmapInfo)kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little);
+    CGContextRef c = CGBitmapContextCreate(argb, SU_PX_W, SU_PX_H, 8, SU_PX_W * 4, cs, (CGBitmapInfo)kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little);
     CGImageRef im = CGBitmapContextCreateImage(c); CGContextRef g = NSGraphicsContext.currentContext.CGContext;
     CGContextSetInterpolationQuality(g, kCGInterpolationNone); CGContextDrawImage(g, NSRectToCGRect(self.bounds), im);
     CGImageRelease(im); CGContextRelease(c); CGColorSpaceRelease(cs);

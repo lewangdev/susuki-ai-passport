@@ -115,23 +115,25 @@ static void walls(void) {
 
 // The picture is right whatever the camera does, and nothing is written outside it.
 static void pictures(void) {
-    static uint16_t rows[SU_W * 2 * 16];
+    static uint16_t rows[SU_PX_W * 16];
     su_level_open(0); su_seed(9);
     for (int n = 0; n < 1500; n++) {
         su_cam.x = su_fx(su_range(-300, su_level_w() * 32 + 300)); su_cam.y = su_fx(su_range(-300, su_level_h() * 32 + 300));
-        su_cam.heading = (su_ang)su_rand(); su_cam.shake = su_range(0, 5); su_cam.clear = n & 1 ? 24 : 0;
+        su_cam.shake = su_range(0, 5); su_cam.clear = n & 1; su_wind_tick = (int)(su_rand() & 0xffffff);
         su_sky(su_range(0, 15), su_rand() & 0xffffff, su_rand() & 0xffffff);
         su_puff(su_cam.x, su_cam.y, 5, 3, SU_GOLD, FX(1), 30, 5); su_bits_tick();
         su_world();
-        for (int k = 0; k < 6; k++) su_draw(su_range(0, OBJ_LANTERN), su_range(0, 1), su_cam.x + su_fx(su_range(-90, 90)), su_cam.y + su_fx(su_range(-160, 90)), su_range(0, 220), (su_ang)su_rand(), (int)(su_rand() & 15), (int)(su_rand() & 7));
+        su_pose odd = { su_cam.x + su_fx(su_range(-90, 90)), su_cam.y + su_fx(su_range(-160, 90)), su_fx(su_range(0, 120)), (su_ang)su_rand(), su_range(-32768, 32767), su_range(-32768, 32767) };
+        su_draw_pose(OBJ_HERO, 0, &odd, n, SU_PLAIN);
+        for (int k = 0; k < 6; k++) su_draw(su_range(0, OBJ_LANTERN), su_range(0, 1), su_cam.x + su_fx(su_range(-90, 90)), su_cam.y + su_fx(su_range(-160, 90)), su_fx(su_range(0, 100)), (su_ang)su_rand(), (int)(su_rand() & 15), (int)(su_rand() & 7));
         su_glow(su_cam.x, su_cam.y, 0, su_range(1, 250), 240); su_beam(su_cam.x, su_cam.y, (su_ang)su_rand(), 150, 240); su_rain(60);
         su_text(su_range(-40, 130), su_range(-20, 170), SU_WHITE, "都找到了 Ag"); su_small(su_range(-40, 130), su_range(-10, 170), SU_WHITE, "12.5"); su_panel(su_range(-50, 100), su_range(-50, 150), 60, 40);
         su_arrow(su_range(-9, 130), su_range(-9, 170), 8, (su_ang)su_rand(), SU_RED);
-        for (int y = 0; y < SU_H; y += 8) {
-            su_scan(y, 8, rows);
-            for (int j = 0; j < 16; j++) for (int x = 0; x < SU_W * 2; x++) {       // outside the round glass all is black
-                int at = y * 2 + j, dx = x < 30 ? 30 - x : x > 209 ? x - 209 : 0, dy = at < 30 ? 30 - at : at > 289 ? at - 289 : 0;
-                if (dx && dy && dx * dx + dy * dy > 900) CHECK(!rows[j * SU_W * 2 + x]);
+        for (int y = 0; y < SU_PX_H; y += 16) {
+            su_scan(y, 16, rows);
+            for (int j = 0; j < 16; j++) for (int x = 0; x < SU_PX_W; x++) {       // outside the round glass all is black
+                int at = y + j, dx = x < 30 ? 30 - x : x > 209 ? x - 209 : 0, dy = at < 30 ? 30 - at : at > 289 ? at - 289 : 0;
+                if (dx && dy && dx * dx + dy * dy > 900) CHECK(!rows[j * SU_PX_W + x]);
             }
         }
     }
@@ -139,19 +141,49 @@ static void pictures(void) {
     su_text(0, 0, SU_WHITE, "\xe9\xbe\x98\xff\xe4"); CHECK(su_count.missing_letters);      // a letter not in the pack, then broken UTF-8
 }
 
-// Heights alone decide what is in front, so the order things are drawn in must not matter (equal heights aside).
+// Heights alone decide what is in front, so the order things are drawn in must not matter.
+static uint8_t first[SU_PX_H][SU_PX_W], colours[SU_PX_H][SU_PX_W];
 static void order(void) {
-    static uint8_t first[SU_H][SU_W];
-    su_level_open(0); su_cam.x = FX(-2000); su_cam.y = FX(-2000);
-    for (int turn = 0; turn < 8; turn++) {
-        su_cam.heading = (su_ang)(turn * 8192);
-        fx ax = su_cam.x + su_ahead_x(su_cam.heading, FX(12)), ay = su_cam.y + su_ahead_y(su_cam.heading, FX(12));
-        su_world(); su_draw(OBJ_MAPLE, 0, ax, ay, 0, 0, 0, SU_NO_SHADOW); su_draw(OBJ_LANTERN, 0, su_cam.x, su_cam.y, 0, 0, 0, SU_NO_SHADOW); memcpy(first, su_hb, sizeof first);
-        su_world(); su_draw(OBJ_LANTERN, 0, su_cam.x, su_cam.y, 0, 0, 0, SU_NO_SHADOW); su_draw(OBJ_MAPLE, 0, ax, ay, 0, 0, 0, SU_NO_SHADOW);
+    su_level_open(0);
+    for (int turn = 0; turn < 16; turn++) {
+        su_cam.x = su_fx(su_level_w() * 16); su_cam.y = su_fx(su_level_h() * 16);
+        const su_ang a = (su_ang)(turn * 4096); fx ax = su_cam.x + su_ahead_x(a, FX(9)), ay = su_cam.y + su_ahead_y(a, FX(9));
+        su_world(); memcpy(colours, su_hb, sizeof colours);
+        su_draw(OBJ_HERO, 0, ax, ay, 0, 0, 0, SU_NO_SHADOW | SU_STIFF); su_draw(OBJ_HERO, 1, su_cam.x, su_cam.y, 0, a, 3, SU_NO_SHADOW | SU_STIFF); memcpy(first, su_hb, sizeof first);
+        CHECK(memcmp(first, colours, sizeof first));
+        su_world(); su_draw(OBJ_HERO, 1, su_cam.x, su_cam.y, 0, a, 3, SU_NO_SHADOW | SU_STIFF); su_draw(OBJ_HERO, 0, ax, ay, 0, 0, 0, SU_NO_SHADOW | SU_STIFF);
         CHECK(!memcmp(first, su_hb, sizeof first));
-        int sx, sy; su_project(su_cam.x, su_cam.y, 0, &sx, &sy); CHECK(abs(sx - su_cam.ax) <= 1 && abs(sy - su_cam.ay) <= 1);
-        su_project(su_cam.x + su_ahead_x(su_cam.heading, FX(40)), su_cam.y + su_ahead_y(su_cam.heading, FX(40)), 0, &sx, &sy); CHECK(sy < su_cam.ay - 18 && abs(sx - su_cam.ax) <= 1);   // ahead is up
+        int sx, sy; su_project(su_cam.x, su_cam.y, 0, &sx, &sy); CHECK(sx >= 0 && sy >= 0 && sx < SU_W && sy < SU_H);
+        int nx, ny; su_project(su_cam.x, su_cam.y - FX(20), 0, &nx, &ny); CHECK(ny < sy - 8 && nx == sx);              // north is up
+        su_project(su_cam.x, su_cam.y, 20, &nx, &ny); CHECK(ny <= sy - 14 && ny >= sy - 17 && nx == sx);               // and so is height
     }
+}
+
+// Ground drawn behind the picture that is going out is the ground drawn in one go, unless the camera has moved.
+static void ahead(void) {
+    su_level_open(0); su_seed(3);
+    for (int n = 0; n < 60; n++) {
+        su_cam.x = su_fx(su_range(0, su_level_w() * 32)); su_cam.y = su_fx(su_range(0, su_level_h() * 32)); su_wind_tick = n * 50;
+        su_world(); memcpy(first, su_hb, sizeof first); memcpy(colours, su_fb, sizeof colours); const uint32_t blades = su_count.blades; CHECK(blades);
+        memset(su_fb, 7, sizeof su_fb); memset(su_hb, 9, sizeof su_hb);
+        for (int y = 16; y <= SU_PX_H - n % 5 * 64; y += 16) su_ahead(y);
+        su_world(); CHECK(!memcmp(first, su_hb, sizeof first) && !memcmp(colours, su_fb, sizeof colours));
+        CHECK(su_count.blades == blades);
+        fx keep = su_cam.x; su_cam.x = su_fx(su_range(0, su_level_w() * 32)); for (int y = 16; y <= 160; y += 16) su_ahead(y);
+        su_cam.x = keep; su_world(); CHECK(!memcmp(first, su_hb, sizeof first) && !memcmp(colours, su_fb, sizeof colours));
+    }
+}
+
+static void land(void) {
+    su_level_open(0); fx low = INT32_MAX, high = 0;
+    const int w = su_level_w() * 32, h = su_level_h() * 32;
+    for (int y = -40; y < h + 40; y += 3) for (int x = -40; x < w + 40; x += 3) {
+        fx z = su_ground(su_fx(x), su_fx(y)); if (z < low) low = z; if (z > high) high = z;
+        CHECK(su_abs(su_ground(su_fx(x) + FX(1), su_fx(y)) - z) < FX(1));                  // no cliffs, inside or past the edge
+    }
+    CHECK(low >= 0 && high > low + FX(6));
+    su_pose p = { su_fx(w / 2), su_fx(h / 2), 0, 0, 0, 0 };                              // up one way is down the other
+    for (int i = 0; i < 50; i++) { p.x = su_fx(su_range(40, w - 40)); p.y = su_fx(su_range(40, h - 40)); p.heading = (su_ang)su_rand(); su_lie(OBJ_HERO, &p); int a = p.pitch, b = p.roll; p.heading += 32768; su_lie(OBJ_HERO, &p); CHECK(su_abs(a + p.pitch) < 60 && su_abs(b + p.roll) < 60); }
 }
 
 static int pitch(const int16_t *p, int n) { int c = 0; for (int i = 1; i < n; i++) c += p[i - 1] < 0 && p[i] >= 0; return (int)((int64_t)c * SU_RATE / n); }
@@ -177,7 +209,7 @@ int main(int argc, char **argv) {
     fclose(f);
     CHECK(!su_pack_open(d, n - 1)); d[4] ^= 1; CHECK(!su_pack_open(d, n)); d[4] ^= 1;
     if (!su_pack_open(d, n)) return 2;
-    numbers(); keys(); tilts(); saves(); walls(); pictures(); order(); sounds();
+    numbers(); keys(); tilts(); saves(); walls(); pictures(); order(); ahead(); land(); sounds();
     printf("%s  engine tests\n", bad ? "FAIL" : "PASS");
     free(d);
     return bad != 0;

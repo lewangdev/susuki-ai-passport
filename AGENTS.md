@@ -28,10 +28,11 @@ real pictures cost. `./susuki flash NAME PORT` replaces what is on a device. Ask
 ./susuki bench NAME --shot out/a.png --at 600          # the picture at tick 600 (60 ticks a second)
 ./susuki bench NAME --shots out 300                    # one every 300 ticks, then:
 node tools/contact.js out/contact.png out/0*.png       # side by side
+node tools/view.js out/v.png games/NAME/assets ID      # one object at eight headings, lit; --zoom 2, --night
 ./susuki bench NAME --ticks 900 --video out/run.mp4    # with sound (needs ffmpeg); --wav for the sound alone
 ./susuki bench NAME --motion                           # a Motion model: the stand-in player may tilt
 ./susuki bench NAME --record out/keys.txt              # the keys it pressed; play them, or your own, with --keys
-./susuki sheet NAME                                    # build/NAME/sheet.png: every object at eight headings
+./susuki sheet NAME                                    # build/NAME/: sheet.png has every object, map-LEVEL.png the ground
 ```
 
 The same flags give the same run, down to the hash it prints. Write to `out/`, which git ignores, and open the
@@ -43,13 +44,16 @@ picture: a change that compiles can still look wrong.
 | --- | --- |
 | `engine/include/susuki.h` | The whole API, with comments. Read this first |
 | `engine/src/` | The engine. No ESP-IDF, no floating point, no allocation. It knows no game |
-| `games/template/` | The smallest whole game, under 70 lines: start here |
+| `games/template/` | The smallest whole game, about 70 lines: start here |
 | `games/night-post/` | A finished game: menus, saves, traffic, sound, tilt |
 | `games/NAME/art.json`, `*.txt` | What a game is made of, and its levels. `docs/art.md` |
 | `port/host/` | Desktop: `--bench`, pictures, video, the macOS window |
 | `port/passport/` | Device: ESP-IDF project and the board support package. `docs/device.md` |
 | `assets/`, `art/` | Slice sheets, and the pages they are drawn in. Do not edit `assets/` by hand |
-| `tools/pack.js` | Turns a game's art into `build/NAME/pack.bin` and `pack.h` |
+| `tools/pack.js` | Turns a game's art into `build/NAME/pack.bin` and `pack.h`. `stack.js` draws objects, `land.js` the ground |
+
+Before changing how anything is drawn, read `docs/pseudo-3d.md`: what makes the picture look solid, what went wrong
+before, and what a device really measured. The emulator's count does not predict the frame rate.
 
 ## Make a game
 
@@ -64,15 +68,21 @@ picture: a change that compiles can still look wrong.
 - Upright, UP is above DOWN. For left and right use UP as left and DOWN as right, and say so on the screen.
 - Use `fx` and `su_ang`, never `float`: on this chip every float operation is a function call.
 - Time things in ticks, never in pictures.
-- The picture is 120 x 160: ten Chinese characters a line. Keep text 8 px from the edge.
+- The picture is 240 x 320. The camera looks down at 40 degrees and never turns: things turn under it. One world unit is
+  2 px. The UI has its own grid of 120 x 160: ten Chinese characters a line. Keep text 8 px from the edge.
 - Only letters found in the game's `.c` and `.h` files are packed. Text made another way needs its letters in the code.
+- Set `su_cam` in `tick`, never in `draw`: the device draws the ground of the next picture while the last one is sent.
+- What moves must be `"live": true` in `art.json`. `su_draw` lays it on the slope; `su_draw_pose` takes any pitch, roll and
+  height. Show depth with it: lean into bends, dip when braking, leave the ground at a crest.
+- Nothing gets a depth bonus. Particles and objects have the height they really have, or they shine through walls.
+- Turn houses 15 to 20 degrees off the grid, so two sides show. Give levels `heights`; flat land looks flat.
 - Tall things hide what is behind them. `su_cam.clear` makes whatever stands before the player see-through.
 - Glowing colours (`emissive` in the art) and UI colours are never shaded. At most 32 glowing colours in a game.
 - Tilt exists only on Motion models. A game must be playable without it. Call `su_tilt_center` when play starts or goes
   on, stop the clock while `tilt` is `SU_TILT_STEADY`, and pause and go on with the buttons when it turns `SU_TILT_OFF`.
 - No LVGL. The engine owns the panel, so it also blacks out the round corners.
 - `su_save` writes flash and stops the picture for a moment: save at the end of a run, not in the middle.
-- The pack may be 5 MB. Too big: fewer `headings`, then fewer `paints`. Look at the list `./susuki sheet` prints.
+- The pack may be 5 MB. Ground is the biggest part: a smaller level first, then fewer `paints` and `turns`. Look at the list `./susuki sheet` prints.
 - Do not change `port/passport/components/bsp` for a game. It comes from FoloToy/ai-passport, without LVGL.
 - `tools/` is Node without packages.
 
