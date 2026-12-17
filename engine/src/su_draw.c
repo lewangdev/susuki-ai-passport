@@ -12,11 +12,13 @@ su_view su_v;
 su_counts su_count;
 bool su_big_endian;
 int su_wind_tick;
+uint32_t su_spent[SU_T_PARTS];
 static uint8_t grid[GRID_H][GRID_W];
 static uint16_t lut[16][256];
 static su_bit bits[BITS];
 static int next_bit, sky = -1, early;                     // early: steps of 8 rows drawn by su_ahead for the view in early_v
 static su_view early_v, shown_v;
+static bool aimed;                                         // early_v is known
 static uint32_t sky_shade, sky_light;
 
 // ---- view --------------------------------------------------------------------------------------------------------
@@ -35,7 +37,7 @@ bool su_project(fx x, fx y, int alt, int *sx, int *sy) {
 
 void su_world_reset(void) {
     su_cam = (su_camera){ .ax = 60, .ay = 92 };
-    early = 0;
+    early = 0; aimed = false;
     memset(bits, 0, sizeof bits);
     su_lit_start(); su_land_reset();
 }
@@ -58,7 +60,7 @@ void su_sky(int bright, uint32_t shade, uint32_t light) {
 
 void SU_HOT su_ahead(int free) {
     if (!su_p.map) return;
-    if (!early) { const su_view keep = su_v; early_v = view_now(); su_v = keep; }
+    if (!aimed) { const su_view keep = su_v; early_v = view_now(); su_v = keep; aimed = true; }
     const int to = free / 8;
     if (to > early) { su_ground_rows(early_v, early, to); early = to; }
 }
@@ -107,7 +109,7 @@ void su_draw_pose(int obj, int paint, const su_pose *p, int frame, int look) {
     const int z = su_ground(p->x, p->y) >> 15;
     if (d->flags & 1) {
         if (!(look & SU_STIFF) && p->alt < FX(3)) su_press(p->x, p->y, su_p.skins[d->first].h / 2 + 6);
-        su_skin_draw(obj, paint, p, frame, look);
+        const uint32_t t = SU_CLOCK(); su_skin_draw(obj, paint, p, frame, look); su_spent[SU_T_LIVE] += SU_CLOCK() - t;
     } else if (d->headings) {
         paint = paint < 0 || paint >= d->paints ? 0 : paint; frame = frame < 0 ? 0 : frame % d->frames;
         const unsigned turn = ((unsigned)p->heading * d->headings + 32768) / 65536 % d->headings;
@@ -129,7 +131,7 @@ int su_frame(int obj) {
 }
 
 void su_clear(int colour) {
-    memset(su_fb, colour, sizeof su_fb); memset(su_hb, 0, sizeof su_hb); memset(grid, 240, sizeof grid); early = 0;
+    memset(su_fb, colour, sizeof su_fb); memset(su_hb, 0, sizeof su_hb); memset(grid, 240, sizeof grid); early = 0; aimed = false;
     memset(&su_count, 0, offsetof(su_counts, missing_letters));
 }
 
@@ -151,7 +153,8 @@ void su_world(void) {
     if (early && (want.x != early_v.x || want.y != early_v.y)) early = 0;
     su_count = (su_counts){ .blades = early ? su_count.blades : 0, .missing_letters = su_count.missing_letters };
     su_v = shown_v = want;
-    su_ground_rows(want, early, STEPS); early = 0;
+    su_ground_rows(want, early, STEPS); early = 0; aimed = false;
+    const uint32_t began = SU_CLOCK();
     memset(grid, sky * 16, sizeof grid);
     // Cells that can reach into the picture. Hills and tall things reach up into it from below.
     const int top = (int)(((int64_t)(su_v.y - su_p.top) * su_p.head->unsquash) >> 22), end = (int)(((int64_t)(su_v.y + SU_PX_H + su_p.top + 40) * su_p.head->unsquash) >> 22);
@@ -177,6 +180,7 @@ void su_world(void) {
         blit(f, sx, sy, t->alt, look, bend, d->top);
     }
     bits_draw();
+    su_spent[SU_T_THINGS] += SU_CLOCK() - began;
 }
 
 // ---- light ------------------------------------------------------------------------------------------------------
@@ -206,8 +210,9 @@ void su_glow(fx x, fx y, int z, int radius, int strength) {
     if (strength > 0) glow_at(su_px(x), su_py(y, (su_ground(x, y) >> 15) + z * 2), su_clamp(radius, 1, 200) * 2, strength > 240 ? 240 : strength);
 }
 
-void su_beam(fx x, fx y, su_ang heading, int length, int strength) {
+void SU_HOT su_beam(fx x, fx y, su_ang heading, int length, int strength) {
     const int sx = su_px(x), sy = su_py(y, su_ground(x, y) >> 15), c = su_cos14(heading), s = su_sin14(heading);
+    const uint32_t began = SU_CLOCK();
     length *= 2; su_count.lamps++;
     if (sx < -length || sy < -length || sx >= SU_PX_W + length || sy >= SU_PX_H + length) return;
     for (int gy = 0; gy < GRID_H; gy++) {
@@ -219,6 +224,7 @@ void su_beam(fx x, fx y, su_ang heading, int length, int strength) {
             grid[gy][gx] = (uint8_t)(n + (240 - n) * (strength * f >> 8) / 240);
         }
     }
+    su_spent[SU_T_LAMPS] += SU_CLOCK() - began;
 }
 
 // A 4 x 4 ordered dither: light fades in a pattern of whole pixels, not in bands. The pattern lies on the land and
@@ -232,27 +238,52 @@ static void SU_HOT round_off(int y, uint16_t *line) {
     for (int i = 0; i < n; i++) line[i] = line[SU_PX_W - 1 - i] = 0;
 }
 
+// Four pixels in one light: where the pattern is the same for all four, most of the time, that is four lookups.
+static inline __attribute__((always_inline)) void four(uint32_t *o, const uint8_t *in, int light, const uint16_t (*add)[4], const uint8_t *kind) {
+    const uint16_t *t = lut[light >> 4]; const int f = light & 15;
+    if (kind[f] < 2) {
+        t += kind[f] << 8;
+        const uint32_t a = t[in[0]], b = t[in[1]], c = t[in[2]], d = t[in[3]];
+        o[0] = a | b << 16; o[1] = c | d << 16;
+    } else {
+        const uint16_t *m = add[f];
+        const uint32_t a = t[in[0] + m[0]], b = t[in[1] + m[1]], c = t[in[2] + m[2]], d = t[in[3] + m[3]];
+        o[0] = a | b << 16; o[1] = c | d << 16;
+    }
+}
+
 void SU_HOT su_scan(int row, int rows, uint16_t *out) {
-    uint8_t dots[4];
+    const uint32_t began = SU_CLOCK();
+    // For each row of the pattern and each sixteenth between two lights: which of four pixels take the lighter one.
+    static uint16_t add[4][16][4]; static uint8_t kind[4][16]; static int made = -1;
+    if (made != (shown_v.x & 3)) {
+        made = shown_v.x & 3;
+        for (int y = 0; y < 4; y++) for (int f = 0; f < 16; f++) {
+            int n = 0;
+            for (int i = 0; i < 4; i++) { const int up = f + bayer[y][(i + made) & 3] > 15; add[y][f][i] = (uint16_t)(up * 256); n += up; }
+            kind[y][f] = n == 0 ? 0 : n == 4 ? 1 : 2;
+        }
+    }
     for (int y = row; y < row + rows; y++, out += SU_PX_W) {
         const uint8_t *a = grid[y >> 3], *b = a + GRID_W, *in = su_fb[y];
-        const int k = y & 7;
-        for (int i = 0; i < 4; i++) dots[i] = bayer[(y + shown_v.y) & 3][(i + shown_v.x) & 3];
+        const int k = y & 7, p = (y + shown_v.y) & 3;
+        if (aimed) su_fetch(su_p.map + (early_v.y + y) * su_p.vw + early_v.x, SU_PX_W);
         uint32_t *o = (uint32_t *)(void *)out;
         int left = a[0] * (8 - k) + b[0] * k;                           // eight times the light at this column
         for (int g = 0; g < GRID_W - 1; g++, in += 8, o += 4) {
-            const int right = a[g + 1] * (8 - k) + b[g + 1] * k; int l = left * 8; const int d = right - left;
-            if (!d && !(left & 127)) {                                  // the same light all over: most of a day
-                const uint16_t *t = lut[left >> 7];
-                o[0] = t[in[0]] | (uint32_t)t[in[1]] << 16; o[1] = t[in[2]] | (uint32_t)t[in[3]] << 16; o[2] = t[in[4]] | (uint32_t)t[in[5]] << 16; o[3] = t[in[6]] | (uint32_t)t[in[7]] << 16;
-            } else for (int i = 0; i < 4; i++, l += d * 2) {
-                const uint32_t p = lut[((l >> 6) + dots[i * 2 & 3]) >> 4][in[i * 2]], q = lut[(((l + d) >> 6) + dots[(i * 2 + 1) & 3]) >> 4][in[i * 2 + 1]];
-                o[i] = p | q << 16;
+            const int right = a[g + 1] * (8 - k) + b[g + 1] * k, twice = left * 16, d = right - left;
+            if (!d && kind[p][twice >> 7 & 15] < 2) {                      // the same light all over: most of a day
+                const uint16_t *t = lut[twice >> 11] + (kind[p][twice >> 7 & 15] << 8);
+                const uint32_t q = t[in[0]], r = t[in[1]], s = t[in[2]], u = t[in[3]], v = t[in[4]], w = t[in[5]], x = t[in[6]], z = t[in[7]];
+                o[0] = q | r << 16; o[1] = s | u << 16; o[2] = v | w << 16; o[3] = x | z << 16;
+                continue;                                               // right is left
             }
+            four(o, in, (twice + d * 3) >> 7, add[p], kind[p]); four(o + 2, in + 4, (twice + d * 11) >> 7, add[p], kind[p]);
             left = right;
         }
         if (y < 30 || y >= SU_PX_H - 30) round_off(y, out);
     }
+    su_spent[SU_T_SCAN] += SU_CLOCK() - began;
 }
 
 // ---- particles --------------------------------------------------------------------------------------------------

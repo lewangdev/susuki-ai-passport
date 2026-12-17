@@ -34,7 +34,7 @@ void su_lie(int obj, su_pose *p) {
 }
 
 // The shadow: the box round the thing, cast along the sun onto the land, and everything between its corners.
-static void shadow(const su_skin *k, const su_pose *p, axis ax, axis ay, axis az, int lift) {
+static void SU_HOT shadow(const su_skin *k, const su_pose *p, axis ax, axis ay, axis az, int lift) {
     static int16_t lo[SU_PX_H], hi[SU_PX_H];
     int sx[8], sy[8], top = SU_PX_H, end = -1, high = 0;
     for (int i = 0; i < 8; i++) {
@@ -64,23 +64,28 @@ static void SU_HOT runs(const uint8_t *q, const uint8_t *end, step o, step ax, s
     while (q < end) {
         const int x = q[0], y = q[1], z = q[2]; int n = q[3]; q += 4;
         int32_t u = o.u + x * ax.u + y * ay.u + z * az.u, v = o.v + x * ax.v + y * ay.v + z * az.v, h = o.z + x * ax.z + y * ay.z + z * az.z;
-        if (whole) {
-            for (; n; n--, q += 2, u += d.u, v += d.v, h += d.z) {
-                const int at = (v >> 16) * SU_PX_W + (u >> 16), k = h >> 16; uint8_t *b = height + at;
-                if (k > *b) { *b = (uint8_t)k; colour[at] = remap[tone[q[1]] + q[0]]; }
+        if (!whole) {
+            // Leave out what is outside the picture: whole runs, then the ends of those that cross its edge.
+            const int32_t u1 = u + (n - 1) * d.u, v1 = v + (n - 1) * d.v;
+            if ((u < 0 && u1 < 0) || (v < 0 && v1 < 0) || (u >= SU_PX_W << 16 && u1 >= SU_PX_W << 16) || (v >= SU_PX_H << 16 && v1 >= SU_PX_H << 16)) { q += 2 * n; continue; }
+            if ((u | u1 | v | v1) < 0 || u >= SU_PX_W << 16 || u1 >= SU_PX_W << 16 || v >= SU_PX_H << 16 || v1 >= SU_PX_H << 16) {
+                for (; n; n--, q += 2, u += d.u, v += d.v, h += d.z) {
+                    const int sx = u >> 16, sy = v >> 16, k = h >> 16;
+                    if ((unsigned)sx >= SU_PX_W || (unsigned)sy >= SU_PX_H) continue;
+                    if (k > su_hb[sy][sx]) { su_hb[sy][sx] = (uint8_t)k; su_fb[sy][sx] = remap[tone[q[1]] + q[0]]; }
+                }
+                continue;
             }
-        } else {
-            for (; n; n--, q += 2, u += d.u, v += d.v, h += d.z) {
-                const int sx = u >> 16, sy = v >> 16, k = h >> 16;
-                if ((unsigned)sx >= SU_PX_W || (unsigned)sy >= SU_PX_H) continue;
-                if (k > su_hb[sy][sx]) { su_hb[sy][sx] = (uint8_t)(k > 255 ? 255 : k); su_fb[sy][sx] = remap[tone[q[1]] + q[0]]; }
-            }
+        }
+        for (const uint8_t *stop = q + 2 * n; q < stop; q += 2, u += d.u, v += d.v, h += d.z) {
+            const int at = (v >> 16) * SU_PX_W + (u >> 16), k = h >> 16; uint8_t *b = height + at;
+            if (k > *b) { *b = (uint8_t)k; colour[at] = remap[tone[q[1]] + q[0]]; }
         }
     }
 }
 
-static uint8_t remap[SU_LEVELS * 256];                     // a copy in RAM: it is read at random
-void su_lit_start(void) { for (unsigned i = 0; i < sizeof remap; i++) remap[i] = su_p.remap[i]; }
+uint8_t su_remap[SU_LEVELS * 256];
+void su_lit_start(void) { for (unsigned i = 0; i < sizeof su_remap; i++) su_remap[i] = su_p.remap[i]; }
 
 void su_skin_draw(int obj, int paint, const su_pose *p, int frame, int look) {
     const su_def *d = &su_p.defs[obj];
@@ -117,5 +122,5 @@ void su_skin_draw(int obj, int paint, const su_pose *p, int frame, int look) {
     const uint8_t *b = su_p.base;
     // A side is seen when it faces the viewer: that is when the step out of it goes down the picture.
     const int out[5] = { 1, x.v, -x.v, y.v, -y.v };
-    for (int i = 0; i < 5; i++) if (out[i] > -2000) { runs(b + k->at[i], b + k->at[i + 1], o, x, y, z, i < 3 ? y : x, tone, remap, whole); su_count.voxels += k->at[i + 1] - k->at[i]; }
+    for (int i = 0; i < 5; i++) if (out[i] > -2000) { runs(b + k->at[i], b + k->at[i + 1], o, x, y, z, i < 3 ? y : x, tone, su_remap, whole); su_count.voxels += (k->at[i + 1] - k->at[i]) / 2; }
 }

@@ -18,7 +18,8 @@ static int door_count, order[DOORS], delivered, secs_left, bumps, scene, said, p
 static su_ang turntable;                                            // on the title the van turns to show itself
 static int light_at, jumps, aloft;                                         // light_at: 0..LETTERS * 64, the hour it looks like
 static int32_t time_left;                                          // ticks
-static bool won, new_best, leaning, steady;                                // leaning: this drive is steered by tilting
+static bool won, new_best, leaning, steady, can_lean, gave_up;             // leaning: this drive is steered by tilting. gave_up: the sensor failed
+static int wheel;                                                  // -100..100: how far it is steered
 static const char *notice; static int notice_left, lost_tilt;
 
 static const su_sfx sfx_pick[] = { { SU_PULSE, 40, 660, 0, 90, 2, 0 }, { SU_PULSE, 40, 880, 0, 90, 2, 80 }, { SU_PULSE, 40, 1320, 0, 240, 2, 160 } };
@@ -68,14 +69,13 @@ static void say(const char *what) { notice = what; notice_left = 150; }
 
 // Into the streets. Tilting first learns how the device is held, so it starts again after every stop.
 static void drive_on(void) {
-    leaning = saved.tilt && su_tilt_center();
-    if (saved.tilt && !leaning) say("没有体感，用按键");
+    steady = leaning = saved.tilt && !gave_up && su_tilt_center();             // a Standard model has no sensor: the buttons, and no word about it
     go(PLAY);
 }
 
 static void finish(bool good) {
     won = good; secs_left = time_left / SU_TICK_HZ;
-    if (good && secs_left > saved.best) { saved.best = (uint16_t)secs_left; new_best = true; su_save(1, &saved, sizeof saved); }
+    if (good && secs_left > saved.best) { saved.best = (uint16_t)secs_left; new_best = true; su_save(2, &saved, sizeof saved); }
     song(false);
     if (good) SU_PLAY(sfx_won); else SU_PLAY(sfx_lost);
     go(OVER);
@@ -83,13 +83,17 @@ static void finish(bool good) {
 
 static void start(int which) {
     scene = which;
-    if (!su_load(1, &saved, sizeof saved)) saved = (record){ 0 };
+    if (!su_load(2, &saved, sizeof saved)) {                           // tilting is what a Motion model starts with; version 1 started with the buttons
+        if (!su_load(1, &saved, sizeof saved)) saved = (record){ 0 };
+        saved.tilt = 1;
+    }
+    gave_up = false;
     su_volume(saved.quiet ? 0 : 70);
     begin(); song(true); go(TITLE);
     if (scene == 1) { delivered = LETTERS; time_left = 31 * SU_TICK_HZ; finish(true); }
     if (scene == 2) go(PLAY);
     if (scene == 3) { go(PLAY); go(PAUSE); }
-    if (scene == 4 || scene == 5) saved.tilt = 1;                    // steered by tilting; in 5 the sensor fails on the way
+    if (scene == 6) saved.tilt = 0;                                  // buttons on a Motion model. In 5 the sensor fails on the way
 }
 
 // Hills: the van follows the ground until the ground falls away faster than it does, and then it flies.
@@ -112,8 +116,11 @@ static void ride(int steer, fx gain) {
 
 static void drive(const su_input *in) {
     int steer = 0;                                                  // -100..100
-    if (leaning) steer = su_abs(in->tilt_x) < 8 ? 0 : su_clamp(in->tilt_x * 2, -100, 100);
+    // Nothing for the first 2 degrees, then little by little: full lock is at 14.
+    if (leaning) steer = su_abs(in->tilt_x) < 6 ? 0 : su_clamp((in->tilt_x - (in->tilt_x < 0 ? -6 : 6)) * 5 / 2, -100, 100);
     else steer = in->down[SU_DOWN] ? 100 : in->down[SU_UP] ? -100 : 0;
+
+    wheel = steer;
 
     int cell = su_cell(su_int(van.x) >> 5, su_int(van.y) >> 5);
     bool road = strchr("^v<>+Sc_DO", cell) && cell;
@@ -154,8 +161,8 @@ static void drive(const su_input *in) {
 
 static void play(const su_input *in) {
     if (leaning && in->tilt == SU_TILT_STEADY) return;              // the clock waits too
-    if (leaning && in->tilt == SU_TILT_OFF) { leaning = false; saved.tilt = 0; lost_tilt++; go(PAUSE); say("体感断开，换按键"); return; }
-    if (leaning && su_abs(in->tilt_x) >= 8) su_awake();
+    if (leaning && in->tilt == SU_TILT_OFF) { leaning = false; gave_up = true; lost_tilt++; go(PAUSE); say("体感断开，换按键"); return; }
+    if (leaning && wheel) su_awake();
     drive(in);
     traffic_tick();
     if (su_touch(van.x, van.y, su_fx(van_target_x), su_fx(van_target_y), 34)) {
@@ -171,14 +178,14 @@ static void play(const su_input *in) {
 }
 
 static void switches(int entry, const su_input *in) {
-    if (entry == 1 && !saved.tilt && !in->can_tilt) { say("没有体感，用按键"); SU_PLAY(sfx_low); }
-    else if (entry == 1) { saved.tilt = !saved.tilt; su_save(1, &saved, sizeof saved); }
-    if (entry == 2) { saved.quiet = !saved.quiet; su_volume(saved.quiet ? 0 : 70); su_save(1, &saved, sizeof saved); }
+    if (entry == 1 && !in->can_tilt) { say("没有体感，用按键"); SU_PLAY(sfx_low); }
+    else if (entry == 1) { saved.tilt = !saved.tilt || gave_up; gave_up = false; su_save(2, &saved, sizeof saved); }
+    if (entry == 2) { saved.quiet = !saved.quiet; su_volume(saved.quiet ? 0 : 70); su_save(2, &saved, sizeof saved); }
 }
 
 static void tick(const su_input *in) {
     if (notice_left > 0) notice_left--;
-    steady = leaning && in->tilt == SU_TILT_STEADY;
+    steady = leaning && in->tilt == SU_TILT_STEADY; can_lean = in->can_tilt;
     if (now == PLAY) play(in);
     else {
         if (in->hit[SU_UP] || in->hit[SU_DOWN]) SU_PLAY(sfx_move);
@@ -244,6 +251,9 @@ static void hud(void) {
         snprintf(text, sizeof text, "%d", su_int(su_len(su_fx(van_target_x) - van.x, su_fx(van_target_y) - van.y)) / 10);
         su_small(ax - su_small_w(text) / 2 + 1, ay + 11, SU_BLACK, text); su_small(ax - su_small_w(text) / 2, ay + 10, SU_WHITE, text);
     }
+    if (leaning && !steady) {                                        // how far the wheel is turned
+        su_rect(SU_W / 2 - 18, 151, 37, 3, SU_INK); su_rect(SU_W / 2, 150, 1, 5, SU_SILVER); su_rect(SU_W / 2 - 1 + wheel * 16 / 100, 150, 3, 5, SU_GOLD);
+    }
     const char *tip = steady ? "拿稳，别动" : notice_left ? notice : said < 300 ? said++, leaning ? "左右倾斜转弯" : "上键左 下键右" : NULL;
     if (tip) su_label((SU_W - su_text_w(tip)) / 2, 138, SU_WHITE, tip);
 }
@@ -263,7 +273,7 @@ static void draw(void) {
         return;
     }
 
-    const char *entries[] = { now == OVER ? "再送一晚" : now == PAUSE ? "继续送信" : "开始送信", now == OVER ? "回到标题" : saved.tilt ? "操作：体感" : "操作：按键", saved.quiet ? "声音：关" : "声音：开" };
+    const char *entries[] = { now == OVER ? "再送一晚" : now == PAUSE ? "继续送信" : "开始送信", now == OVER ? "回到标题" : saved.tilt && can_lean && !gave_up ? "操作：体感" : "操作：按键", saved.quiet ? "声音：关" : "声音：开" };
     char text[32];
     if (now != TITLE) su_dim(0, 0, SU_W, SU_H);
     if (now == TITLE) {
@@ -285,7 +295,8 @@ static void draw(void) {
 static void autoplay(bool key[SU_KEYS], int tilt[2]) {
     if (now == TITLE || (now == PAUSE && scene != 3)) key[SU_OK] = su_ticks() % 40 < 12;
     else if (now == PLAY && scene != 2) drive_for_me(key);
-    if (leaning) { tilt[0] = key[SU_DOWN] ? 50 : key[SU_UP] ? -50 : 0; key[SU_UP] = key[SU_DOWN] = false; }
+    // It holds still while the grip is learned: a lean at that moment would become the middle.
+    if (leaning) { tilt[0] = steady ? 0 : key[SU_DOWN] ? 50 : key[SU_UP] ? -50 : 0; key[SU_UP] = key[SU_DOWN] = false; }
     if (scene == 5 && delivered >= 2) tilt[0] = 999;
 }
 static bool done(void) { return scene != 1 && scene != 3 ? now == OVER : su_ticks() > 60; }
@@ -293,7 +304,7 @@ static void report(void) {
     printf("%d letters, %d s left, %d bumps, %d jumps\n", delivered, secs_left, bumps, jumps);
     if (scene == 0 || scene >= 4) { su_check("all six letters arrive in time", won && delivered == LETTERS); su_check("the streets can be driven without many bumps", bumps <= 6); }
     if (scene == 5) su_check("a sensor that fails pauses the game, and the buttons finish it", lost_tilt == 1 && !leaning);
-    if (scene == 1) { record r; su_check("the best time is saved", su_load(1, &r, sizeof r) && r.best == 31); }
+    if (scene == 1) { record r; su_check("the best time is saved", su_load(2, &r, sizeof r) && r.best == 31); }
     if (scene == 2) su_check("midnight ends the run", now == OVER && !won);
 }
 

@@ -3,9 +3,25 @@
 #include "susuki.h"
 #ifdef ESP_PLATFORM
 #include "esp_attr.h"
-#define SU_HOT IRAM_ATTR      // runs from RAM: the flash cache is left to the art
+#include "esp_cpu.h"
+#include "soc/extmem_reg.h"
+// Runs from RAM: the flash cache is left to the art. Never inlined, or it would move into a caller that is in flash.
+#define SU_HOT IRAM_ATTR __attribute__((noinline))
+#define SU_NEAR DRAM_ATTR     // a small table that is read all the time: the same
+#define SU_CLOCK() esp_cpu_get_cycle_count()
+// Starts to bring n bytes of art into the cache, 32 at a time, while the processor does something else. One at a time:
+// when the last one is still under way nothing happens, and the bytes are read when they are needed.
+static inline __attribute__((always_inline)) void su_fetch(const void *from, unsigned n) {
+    if (!(REG_READ(EXTMEM_ICACHE_PRELOAD_CTRL_REG) & EXTMEM_ICACHE_PRELOAD_DONE)) return;
+    REG_WRITE(EXTMEM_ICACHE_PRELOAD_ADDR_REG, (uint32_t)(uintptr_t)from & ~31u);
+    REG_WRITE(EXTMEM_ICACHE_PRELOAD_SIZE_REG, (((uint32_t)(uintptr_t)from & 31) + n + 31) >> 5);
+    REG_WRITE(EXTMEM_ICACHE_PRELOAD_CTRL_REG, EXTMEM_ICACHE_PRELOAD_ENA);
+}
 #else
 #define SU_HOT
+#define SU_NEAR
+#define SU_CLOCK() 0u
+static inline void su_fetch(const void *from, unsigned n) { (void)from; (void)n; }
 #endif
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
 #error "The pack is little-endian"
@@ -42,17 +58,23 @@ extern su_view su_v;
 static inline int su_px(fx x) { return (x >> 15) - su_v.x; }
 static inline int su_py(fx y, int z) { return (int)(((int64_t)y * su_p.head->squash) >> 31) + su_p.top - (int)((z * (int64_t)su_p.head->rise + 32768) >> 16) - su_v.y; }
 
+// Where the time of a picture goes, in clock cycles, added up. The device port prints and clears them.
+enum { SU_T_GROUND, SU_T_GRASS, SU_T_THINGS, SU_T_LIVE, SU_T_LAMPS, SU_T_SCAN, SU_T_PARTS };
+extern uint32_t su_spent[SU_T_PARTS];
+
 // ports -> engine
 void su_boot(uint32_t seed, int scene);                  // after su_pack_open
 void su_step(const bool raw[SU_KEYS]);                   // one tick. `raw` is at most one key, already settled
 bool su_render(void);                                    // one picture into su_fb; false when the screen is off
 void su_scan(int row, int rows, uint16_t *out);          // rows of su_fb, lit: 240 px each, for the panel
 // While one picture goes to the panel: the rows above `free` have been scanned, so the ground of the next picture can be
-// drawn into them. Call it after the ticks of the next picture. It does a little at a time; su_render does the rest.
+// drawn into them. su_ahead(0) first says where that will be, and su_scan then fetches it. Call it after the
+// ticks of the next picture. It does a little at a time; su_render does the rest.
 void su_ahead(int free);
-// A fresh accelerometer sample, 8192 for 1 g: how far up the screen's right edge, top edge and front point, with the
-// first two turned round (lowering the right edge makes `right` positive). Call from the task that calls su_step.
-void su_feel(uint32_t ms, int right, int top, int front);
+// A fresh sample of the motion sensor, along the screen's right, top and front. pull: the accelerometer, 8192 for 1 g; at
+// rest it points up. spin: the gyroscope, 64 for a degree a second, by the right-hand rule, or NULL without one. Give it
+// every sample, about a hundred a second, in order. Call it from the task that calls su_step.
+void su_feel(uint32_t ms, const int pull[3], const int spin[3]);
 void su_set_battery(int percent);
 extern bool su_big_endian;                               // the panel takes the high byte first
 // The shared analogue pin, for ports whose keys are not already filtered: returns the key that counts, or -1.
@@ -68,6 +90,7 @@ void su_land_reset(void);
 void su_press(fx x, fx y, int radius);                   // something stands here: grass bends away in the next picture
 void su_skin_draw(int obj, int paint, const su_pose *p, int frame, int look);
 void su_lit_start(void);
+extern uint8_t su_remap[SU_LEVELS * 256];               // su_p.remap, copied into RAM by su_lit_start
 void su_bits_tick(void);
 void su_quiet(bool on);                                  // the screen is off: no sound, and the music waits
 void su_tilt_reset(void);

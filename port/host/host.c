@@ -62,9 +62,22 @@ static void to_rgb(void) {
 }
 
 void host_tilt(uint32_t ms, int x, int y) {
+    static int64_t was[3]; static uint32_t then; static int at_x, at_y;
+    // A hand takes time: 220 degrees a second. Faster than 512 and a real gyroscope is at the end of its range.
+    const int far = then && ms > then && ms - then < 200 ? (int)(ms - then) * 220 * 100 / 30000 + 1 : 0;
+    if (far) { x = at_x + su_clamp(x - at_x, -far, far); y = at_y + su_clamp(y - at_y, -far, far); }
+    at_x = x; at_y = y;
     su_ang a = (su_ang)(x * 5461 / 100), b = (su_ang)((y + 100) * 5461 / 100);      // held leaning back by 30 degrees
-    int flat = su_cos14(a) / 2;
-    su_feel(ms, su_sin14(a) / 2, flat * su_sin14(b) >> 14, flat * su_cos14(b) >> 14);
+    const int flat = su_cos14(a) / 2, up[3] = { -su_sin14(a) / 2, -(flat * su_sin14(b) >> 14), flat * su_cos14(b) >> 14 };
+    // The turn that brings up from where it was to here, and a gyroscope that never quite shows 0.
+    int spin[3] = { 100, -70, 40 };
+    if (then && ms > then && ms - then < 200) for (int k = 0; k < 3; k++) {
+        const int p = (k + 1) % 3, q = (k + 2) % 3;
+        spin[k] += su_clamp((int)(((up[p] - was[p]) * up[q] - (up[q] - was[q]) * up[p]) * 64 * 57296 / (8192LL * 8192 * (ms - then))), -30000, 30000);
+    }
+    for (int k = 0; k < 3; k++) was[k] = up[k];
+    then = ms;
+    su_feel(ms, up, spin);
 }
 
 static void usage(void) {
@@ -144,7 +157,7 @@ int main(int argc, char **argv) {
             for (int k = 0; k < SU_KEYS; k++) if (raw[k]) { key = k; break; }        // one key at a time, as on the board
         }
         if (log && key != logged) { fprintf(log, "%ld %s\n", t, (const char *[]){ "none", "up", "down", "ok" }[key + 1]); logged = key; }
-        if (motion && t % SU_FRAME_TICKS == 0 && su_abs(tilt[0]) <= 100) host_tilt((uint32_t)(t * 1000 / SU_TICK_HZ) + 1, tilt[0], tilt[1]);
+        if (motion && su_abs(tilt[0]) <= 100) host_tilt((uint32_t)(t * 1000 / SU_TICK_HZ) + 1, tilt[0], tilt[1]);
         key = su_filter_tick(&filter, key, t % 3 ? 17 : 16);
         for (int k = 0; k < SU_KEYS; k++) raw[k] = k == key;
         su_step(raw);

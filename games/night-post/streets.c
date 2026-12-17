@@ -135,6 +135,11 @@ void drive_for_me(bool key[SU_KEYS]) {
     int turn = su_turn_to(van.heading, su_toward(middle(x) - van.x, middle(y) - van.y));
     bool sharp = su_abs(turn) > SU_DEG(50), slow = false;
     for (int i = 0; i < count; i++) if (su_touch(van.x + su_ahead_x(van.heading, FX(38)), van.y + su_ahead_y(van.heading, FX(38)), cars[i].x, cars[i].y, 26) && cars[i].wait < 200) slow = true;
+    // Wedged between a tree and a lamp it would roll back and forth for ever: after two seconds in one place it turns the
+    // wheel hard for one, to the other side each time.
+    static fx at_x, at_y; static int stuck, side;
+    if (slow || su_len(van.x - at_x, van.y - at_y) > FX(24)) { at_x = van.x; at_y = van.y; stuck = 0; }
+    if (++stuck > 130) { key[side ? SU_UP : SU_DOWN] = true; if (stuck > 190) { stuck = 0; side = !side; } return; }
     if (((sharp && van.speed > FX(1)) || (slow && van.speed > 0)) && van.back == 0) key[SU_OK] = true;
     else if (turn < -SU_DEG(11)) key[SU_UP] = true;
     else if (turn > SU_DEG(11)) key[SU_DOWN] = true;

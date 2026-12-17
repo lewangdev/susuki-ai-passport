@@ -4,7 +4,7 @@
 #include "susuki.h"
 
 static struct { fx x, y; su_ang heading; bool walking; } hero;
-static bool seen[32];
+static bool seen[32], asked;
 static int found, lanterns;
 
 static void start(int scene) {
@@ -13,7 +13,7 @@ static void start(int scene) {
     su_mark at;
     su_mark_find(MARK_START, 0, &at);
     hero.x = su_fx(at.x); hero.y = su_fx(at.y); hero.heading = at.heading; hero.walking = true;
-    found = lanterns = 0;
+    found = lanterns = 0; asked = false;
     for (int i = 0; i < su_thing_count(); i++) if (su_thing_at(i)->obj == OBJ_LANTERN && lanterns < 32) seen[lanterns++] = false;
     su_sky(9, 0x54489a, 0xffe0b0);
     su_music("t92 l8 v34 w2 o4 e4 g a b4. a g4 e4 d2 e4 g a b4 > d4 < b1", "t92 v26 w3 o2 e1 c1 e1 g1", NULL);
@@ -23,6 +23,9 @@ static void tick(const su_input *in) {
     if (in->down[SU_UP]) hero.heading -= SU_DEG(2.4);         // turn left
     if (in->down[SU_DOWN]) hero.heading += SU_DEG(2.4);       // turn right
     if (in->hit[SU_OK]) hero.walking = !hero.walking;
+    // A Motion model can be tilted as well. It learns how it is held at the start, and whenever OK is pressed.
+    if (in->can_tilt && (!asked || in->hit[SU_OK])) asked = su_tilt_center();
+    if (su_abs(in->tilt_x) > 6) hero.heading += SU_DEG(2.4) * in->tilt_x / 50;       // 0 without a sensor
     if (hero.walking) {
         hero.x += su_ahead_x(hero.heading, FX(0.6)); hero.y += su_ahead_y(hero.heading, FX(0.6));
         su_slide(&hero.x, &hero.y, 6);

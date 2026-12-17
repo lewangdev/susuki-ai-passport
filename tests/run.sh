@@ -37,6 +37,7 @@ step new-game new_game
 for g in $(ls games); do step "$g-same-twice" same_twice "$g"; for s in 1 2 3; do step "$g-seed-$s" "build/$g/play" "build/$g/pack.bin" --bench --seed "$s"; done; done
 for s in 1 2; do step "night-post-scene-$s" build/night-post/play build/night-post/pack.bin --bench --scene "$s"; done
 step night-post-tilt build/night-post/play build/night-post/pack.bin --bench --scene 4 --motion
+step night-post-motion-keys build/night-post/play build/night-post/pack.bin --bench --scene 6 --motion
 step night-post-no-sensor build/night-post/play build/night-post/pack.bin --bench --scene 4
 step night-post-sensor-fails build/night-post/play build/night-post/pack.bin --bench --scene 5 --motion
 wait

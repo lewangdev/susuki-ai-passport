@@ -89,7 +89,7 @@ function skinOf(m) {
     return [vox[i], way.get(key) | m.open[i] >> 1 << 5];
   };
   const run = (g, x, y, z, dx, dy, len) => groups[g].push({ x, y, z, v: Array.from({ length: len }, (_, i) => voxel(x + dx * i, y + dy * i, z)) });
-  for (let z = 0; z < n; z++) {
+  for (let z = n - 1; z >= 0; z--) {      // from the top down: what is hidden then costs a look, and no drawing
     for (let x = 0; x < w; x++) for (let y = 0; y < h; y++) { const g = group(x, y, z); if (g < 0 || g > 2) continue; let e = y + 1; while (e < h && e - y < 255 && group(x, e, z) === g) e++; run(g, x, y, z, 0, 1, e - y); y = e - 1; }
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const g = group(x, y, z); if (g < 3) continue; let e = x + 1; while (e < w && e - x < 255 && group(e, y, z) === g) e++; run(g, x, y, z, 1, 0, e - x); x = e - 1; }
   }

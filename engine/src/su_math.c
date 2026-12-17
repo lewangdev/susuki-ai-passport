@@ -1,6 +1,6 @@
 #include "su_internal.h"
 
-static const int16_t quarter[257] = {
+static const SU_NEAR int16_t quarter[257] = {
 #include "sine.inc"
 };
 

@@ -45,7 +45,7 @@ case "$cmd" in
         sed -i.bak -e "s/\.id = \"template\", \.title = \"Template\"/.id = \"$id\", .title = \"$name\"/" -e "1s/.*/\/\/ $name/" "games/$name/game.c"; rm -f "games/$name/game.c.bak"
         echo "games/$name is ready: ./susuki bench $name" ;;
     run) need_game "${1:-}"; host "$1"; mkdir -p "build/$1/saves"; exec "build/$1/play" "build/$1/pack.bin" --window --save "build/$1/saves" "${@:2}" ;;
-    bench) need_game "${1:-}"; host "$1"; exec "build/$1/play" "build/$1/pack.bin" --bench "${@:2}" ;;
+    bench) need_game "${1:-}"; host "$1"; mkdir -p out; exec "build/$1/play" "build/$1/pack.bin" --bench "${@:2}" ;;
     sheet) need_game "${1:-}"; node tools/pack.js "games/$1" --out "build/$1" --sheet ;;
     test) exec tests/run.sh ;;
     firmware) need_game "${1:-}"; host "$1"; idf; exec tools/firmware.sh "$1" ;;

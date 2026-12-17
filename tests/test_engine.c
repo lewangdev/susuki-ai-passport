@@ -59,11 +59,22 @@ static void keys(void) {
 }
 
 static uint32_t clock_ms;
-static void lean(int ticks, double x, double y) {                    // degrees: right edge down, top edge down
+static void up_of(double x, double y, double v[3]) { x *= M_PI / 180; y *= M_PI / 180; v[0] = -sin(x); v[1] = -cos(x) * sin(y); v[2] = cos(x) * cos(y); }
+static bool gyro; static double bias[3];
+// Degrees: right edge down, top edge down. The device turns there within `ticks` / 4 and then holds still.
+static void lean(int ticks, double x, double y) {
+    static double ax, ay; const double fx0 = ax, fy0 = ay; const int move = ticks / 4 ? ticks / 4 : 1;
     const bool none[SU_KEYS] = { 0 };
     for (int i = 0; i < ticks; i++) {
+        double a[3], b[3], k = i + 1 >= move ? 1 : (double)(i + 1) / move;
+        up_of(ax, ay, a); ax = fx0 + (x - fx0) * k; ay = fy0 + (y - fy0) * k; up_of(ax, ay, b);
         clock_ms += 17;
-        if (i % 2) su_feel(clock_ms, (int)(8192 * sin(x * M_PI / 180)), (int)(8192 * cos(x * M_PI / 180) * sin(y * M_PI / 180)), (int)(8192 * cos(x * M_PI / 180) * cos(y * M_PI / 180)));
+        int pull[3], spin[3];
+        for (int n = 0; n < 3; n++) {
+            const int p = (n + 1) % 3, q = (n + 2) % 3;
+            pull[n] = (int)(8192 * b[n]); spin[n] = (int)(64 * (bias[n] + ((b[p] - a[p]) * b[q] - (b[q] - a[q]) * b[p]) * 180 / M_PI / 0.017));
+        }
+        su_feel(clock_ms, pull, gyro ? spin : NULL);
         su_awake(); su_step(none);
     }
 }
@@ -71,15 +82,26 @@ static void still(int ticks) { const bool none[SU_KEYS] = { 0 }; for (int i = 0;
 static void tilts(void) {
     su_boot(1, 0);
     still(5); CHECK(!seen.can_tilt && !su_tilt_center());            // a Standard model
-    for (int grip = 0; grip <= 80; grip += 40) {
+    for (int g = 0; g < 2; g++) for (int grip = 0; grip <= 80; grip += 40) {
+        gyro = g; bias[0] = 5; bias[1] = -7; bias[2] = 3;            // a gyroscope that shows turning at rest
         su_boot(1, 0); lean(8, 3, grip); CHECK(seen.can_tilt && seen.tilt == SU_TILT_OFF && su_tilt_center());
         lean(6, 3, grip); CHECK(seen.tilt == SU_TILT_STEADY && !seen.tilt_x);
-        lean(2, 30, grip); lean(20, 3, grip); CHECK(seen.tilt == SU_TILT_READY && !su_abs(seen.tilt_x) && su_abs(seen.tilt_y) < 2);   // one jolt is forgiven
+        lean(20, 3, grip); CHECK(seen.tilt == SU_TILT_READY && !su_abs(seen.tilt_x) && su_abs(seen.tilt_y) < 2);
         lean(40, 18, grip); CHECK(su_abs(seen.tilt_x - 50) <= 2 && su_abs(seen.tilt_y) <= 2);
+        lean(400, 18, grip); CHECK(su_abs(seen.tilt_x - 50) <= 2 && su_abs(seen.tilt_y) <= 2);        // held for seven seconds it stays
         lean(40, -27, grip); CHECK(su_abs(seen.tilt_x + 100) <= 2);
         lean(40, 3, grip + 15); CHECK(su_abs(seen.tilt_x) <= 2 && su_abs(seen.tilt_y - 50) <= 2);
     }
-    for (int i = 0; i < 10; i++) { clock_ms += 17; su_feel(clock_ms, 20000, 0, 0); still(1); }       // a hard shake is not a lean
+    // One jolt while the grip is learned is forgiven.
+    su_boot(1, 0); gyro = false; lean(8, 3, 40); su_tilt_center(); lean(4, 3, 40);
+    clock_ms += 17; su_feel(clock_ms, (const int[]){ -4096, -4000, 5800 }, NULL); lean(24, 3, 40); CHECK(seen.tilt == SU_TILT_READY && !seen.tilt_x);
+    // The gyroscope answers within a tick, and is believed while a push of the hand upsets the accelerometer.
+    gyro = true; su_boot(1, 0); lean(8, 0, 40); su_tilt_center(); lean(24, 0, 40); lean(4, 15, 40); CHECK(su_abs(seen.tilt_x - 50) <= 5);
+    for (int i = 0; i < 6; i++) { clock_ms += 17; su_feel(clock_ms, (const int[]){ 3000, -4600, 6200 }, (const int[]){ 320, -448, 192 }); still(1); clock_ms -= 17; }
+    CHECK(seen.tilt_x > 20);                                         // a sideways shove of 0.4 g for a tenth of a second
+    lean(240, 15, 40); CHECK(su_abs(seen.tilt_x - 50) <= 2);         // and then it finds its way back
+    lean(60, 0, 40);
+    for (int i = 0; i < 10; i++) { clock_ms += 17; su_feel(clock_ms, (const int[]){ -20000, 0, 0 }, (const int[]){ 320, -448, 192 }); still(1); }       // a hard shake is not a lean
     CHECK(su_abs(seen.tilt_x) <= 2);
     still(40); CHECK(seen.tilt == SU_TILT_OFF && !seen.can_tilt);    // the sensor went away ...
     lean(30, 0, 40); CHECK(seen.tilt == SU_TILT_OFF && seen.can_tilt);   // ... and is back: the player chooses
