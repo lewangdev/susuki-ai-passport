@@ -1,4 +1,4 @@
-# Built by ./susuki firmware NAME, which passes SU_GAME (the game's folder name) and, for ./susuki perf, SU_PERF.
+# Built by ./susuki firmware NAME, which passes SU_GAME (the game's folder name), SU_LANG (zh or en) and, for ./susuki perf, SU_PERF.
 cmake_minimum_required(VERSION 3.16)
 set(PROJECT_VER "1.0.0")
 if(NOT SU_GAME)
@@ -10,4 +10,10 @@ idf_build_set_property(MINIMAL_BUILD ON)
 idf_build_set_property(SU_GAME "${SU_GAME}")
 idf_build_set_property(SU_PERF "${SU_PERF}")
 idf_build_set_property(SU_DEMO "${SU_DEMO}")
+if(SU_LANG STREQUAL "en")
+    idf_build_set_property(SU_PACK_DIR "build/${SU_GAME}-en")
+    idf_build_set_property(COMPILE_DEFINITIONS "SU_EN=1" APPEND)
+else()
+    idf_build_set_property(SU_PACK_DIR "build/${SU_GAME}")
+endif()
 project(FoloToy-AI-Passport)

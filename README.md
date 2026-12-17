@@ -1,71 +1,87 @@
 <p align="center"><img src="docs/logo.svg" alt="Susuki" width="420"></p>
 
+<p align="center">English | <a href="README.zh-CN.md">简体中文</a></p>
+
 # Susuki for AI Passport
 
-在 **FoloToy AI Passport** 上做 3D 像素风格游戏的示例仓库，包含引擎、一个最小模板和一个完整游戏。美术、关卡和玩法全是代码与文本文件，没有编辑器，适合和编程助手一起开发。同一份游戏代码在电脑和设备上运行，大部分问题不用刷机就能发现。
+An example repository for making 3D-looking pixel games on the **FoloToy AI Passport**: an engine, a minimal template and two finished games. Art, levels and gameplay are all code and text files. There is no editor, so it suits working with a coding agent. The same game code runs on your computer and on the device, so most problems show up without flashing anything.
 
-**第一次来，跟着[从零做一个 3D 像素游戏](docs/tutorial.md)做一遍。**
+## Say one sentence, get a game
 
-![夜班邮差的六个画面](docs/night-post.png)
+Open this repository in Claude Code or Codex and say:
 
-*电脑渲染的《夜班邮差》画面，由仓库里的游戏代码生成。*
+> I want a racing game
 
-## 快速开始
+It asks you a few questions, one at a time, each with a recommended answer. Then it makes the whole game, tests it, and gives you pictures and firmware. You do not need to write code. The [tutorial](docs/tutorial.md) (in Chinese) tells you more, including how to do it by hand.
 
-电脑端需要 Node 和 C 编译器。试玩窗口只支持 macOS，其余命令在 Linux 上也应可用，但尚未在 Linux 上试过。
+![Six screens of Night Post](docs/night-post-en.png)
+
+*Night Post, rendered on a computer by the game code in this repository.*
+
+## Quick start
+
+You need Node and a C compiler. The window for playing works only on macOS. The other commands should also work on Linux, but nobody has tried that yet.
 
 ```sh
-./susuki run night-post        # 打开窗口试玩：↑ 上键，↓ 下键，回车 确定，T 用鼠标模拟体感
-./susuki new moon-garden       # 从模板新建一个游戏
-./susuki bench moon-garden     # 不开窗口，由代玩程序通关，输出 PASS 或 FAIL
-./susuki firmware moon-garden  # 编译固件，需要 ESP-IDF 5.5.3
+SU_LANG=en ./susuki run night-post   # play in a window: up, down, Return for OK; T tilts with the mouse
+./susuki new moon-garden             # a new game from the template
+./susuki bench moon-garden           # no window: a stand-in player plays it and prints PASS or FAIL
+./susuki firmware moon-garden        # build the firmware, needs ESP-IDF 5.5.3
 ```
 
-## 引擎提供什么
+Games are built in Chinese by default. Put `SU_LANG=en` before a command for the English version: `SU_LANG=en ./susuki firmware night-post` writes to `build/night-post-en/` and leaves the Chinese build alone.
 
-- **用 2D 像素做出的立体世界。** 镜头固定俯视 40 度，画面 240 × 320。车辆和角色由切片堆成，每一帧按朝向、俯仰、侧倾和离地高度重新合成，并按体素朝向计算明暗和高光。
-- **有起伏的地面。** 山坡、道路、石板和水面连同阳光与影子在打包时画好。车会随坡抬头，冲过坡顶会腾空，影子留在地上。
-- **会动的草木。** 风一阵阵吹过草地，草会被车压弯，树冠跟着同一阵风摆动。
-- **不用排序的遮挡。** 每个像素都带高度，高的挡住低的。挡在主角前面的树会自动变成半透明。
-- **光照。** 路灯、车灯、昼夜色调，用有序抖动过渡。
-- **文本关卡。** 一个字母是一格地面，一个数字是那一格的高度。路沿、车道线和草丛自动生成。
-- **中文像素字。** 只打包游戏里用到的字，缺字会在打包时报错。
-- **陀螺仪操控。** 陀螺仪负责跟手，加速度计负责不漂，开始时自动记住握姿。标准版没有传感器，自动改用按键。
-- **三个键。** 电脑端复现设备上「一次只能识别一个键」和按键延迟。
-- **声音。** 8 个音效声部、3 轨音乐和 1 个持续音，乐谱是一行文字。
-- **统一的界面。** 标题、菜单、窗口和设置页是现成的。设置页可以调音量、亮度和息屏时间，调了立刻生效并单独保存，游戏还能加自己的选项。
-- **会跟手的标题页。** Motion 版上，倾斜设备，标题页里的主角就跟着侧倾和转身；标准版上它自己慢慢转。
-- **其他。** 碰撞、粒子、带校验的存档、自动息屏。
+## What the engine gives you
 
-## 示例
+- **A solid world made of 2D pixels.** The camera looks down at a fixed 40 degrees, and the picture is 240 × 320. Vehicles and characters are stacks of slices, put together again for every picture by heading, pitch, roll and height, with shading and highlights that follow the shape.
+- **Ground with hills.** Slopes, roads, paving and water are drawn at pack time together with sun and shadow. A car lifts its nose on a slope and leaves the ground over a crest, while its shadow stays below.
+- **Plants that move.** Gusts of wind cross the grass, cars press it flat, and the trees sway in the same wind.
+- **No sorting.** Every pixel has a height, and the higher one hides the lower one. Trees in front of the player turn see-through.
+- **Light.** Street lamps, headlights and the colours of the day, blended with ordered dithering.
+- **Levels as text.** A letter is a piece of ground, a digit is its height. Kerbs, lane lines and grass appear by themselves.
+- **Pixel letters.** Latin and Chinese. Only the Chinese characters a game uses are packed, and a missing one stops the build.
+- **Two languages, one source.** Text is written as `SU_T("开始", "Start")` and the language is chosen when building. The settings page follows.
+- **Steering by tilt.** The gyroscope makes it quick, the accelerometer keeps it from drifting, and it learns how you hold the device. The Standard model has no sensor and uses the buttons.
+- **Three buttons.** The desktop copies the device: only one button is read at a time, with the same delays.
+- **Sound.** Eight voices for effects, three music tracks and one steady tone. A tune is a line of text.
+- **One look.** Title, menus, windows and a settings page are ready to use. The settings page has volume, brightness and screen-off time, applies changes at once and saves them separately. Games can add their own options.
+- **A title that follows your hand.** On Motion models the hero on the title leans and turns with the device. On Standard it turns slowly by itself.
+- **And more.** Collisions, particles, checked saves, and a screen that turns off by itself.
 
-| 游戏 | 内容 |
+## Examples
+
+| Game | What it is |
 | --- | --- |
-| [template](games/template/game.c) | 最小的完整游戏，约 70 行。在黄昏的草地上找到四盏石灯，可以用按键或倾斜来转弯 |
-| [night-post](games/night-post/game.c) | 《夜班邮差》。从午后到午夜开车送完六封信，有山坡、车流、最好成绩、设置页和体感驾驶，标题页的车会跟着手动 |
+| [template](games/template/game.c) | The smallest whole game, about 70 lines. Find four stone lanterns in a meadow at dusk, with the buttons or by tilting |
+| [night-post](games/night-post/game.c) | Night Post. Deliver six letters by van between afternoon and midnight, with hills, traffic, a best result, settings and tilt steering |
+| [maple-lantern](games/maple-lantern/game.c) | Maple Lantern. A small RPG of a minute or two: talk to the elder, fight bandits, light stone lamps and duel the Shadow Chief. A coding agent made it by following the one-sentence steps |
 
-《夜班邮差》里车会自己前进。Motion 版默认用体感：开始后拿稳片刻，再左右倾斜来转弯，屏幕底部的小标记显示方向盘的位置。在“系统设置”的“操作”里可以换成按键：上键向左转，下键向右转，以车头方向为准。两种操作都是按住确定刹车，停稳后继续按住就是暂停。标题页和暂停菜单都能进入系统设置，长按确定可以直接退出设置。
+![Maple Lantern: the title, the village, a fight, a lamp, the duel and dawn](docs/maple-lantern-en.png)
 
-![标题页：平放、向右、向左、向前倾斜，以及设置页](docs/title-tilt.png)
+In Night Post the van drives by itself. Motion models steer by tilt from the start: hold still for a moment, then tilt left or right. The small marker at the bottom shows how far the wheel is turned. To use the buttons, change Steer to Keys in Settings: UP turns left and DOWN turns right, as seen from the van. Either way, hold OK to brake, and keep holding once the van has stopped to pause. Settings opens from the title and from the pause menu. Hold OK to leave it.
 
-## 了解更多
+![The title held flat, tilted right, left and forward, and the settings page](docs/title-tilt-en.png)
 
-- [docs/tutorial.md](docs/tutorial.md)：从新建游戏到刷机，一步一步做
-- [susuki.h](engine/include/susuki.h)：全部接口和注释
-- [docs/pseudo-3d.md](docs/pseudo-3d.md)：怎样用 2D 像素做出 3D 效果，以及踩过的坑
-- [docs/art.md](docs/art.md)：美术、地面和关卡怎么写
-- [docs/device.md](docs/device.md)：固件、内存、性能和刷机
-- [AGENTS.md](AGENTS.md)：给编程助手的说明
+## Read more
 
-## 还没有做到的
+The documents in `docs/` are in Chinese. The API and the notes for coding agents are in English.
 
-- **车多时还到不了 30 帧。** 在一台 Motion 版上，《夜班邮差》行车时是 28 到 30 帧，四五辆车同时出现时约 26 帧，数据见 [docs/pseudo-3d.md](docs/pseudo-3d.md)。颜色、按键手感、音量和体感方向还需要有人逐项确认。
-- 手感数值是按自动测试调的，还没有经过真人试玩。
-- 镜头不能旋转。关卡最大 40 × 48 格，实际受 5 MB 素材包限制：28 × 30 格的地面约占 2.3 MB。
-- 只支持竖屏。没有网络和录音接口。
+- [docs/tutorial.md](docs/tutorial.md): a game from one sentence, or by hand from a new folder to the device
+- [make-game](.agents/skills/make-game/SKILL.md): how the agent asks and builds. Change it to suit yourself
+- [susuki.h](engine/include/susuki.h): the whole API, with comments
+- [docs/pseudo-3d.md](docs/pseudo-3d.md): how 2D pixels come to look 3D, and what went wrong on the way
+- [docs/art.md](docs/art.md): art, ground and levels
+- [docs/device.md](docs/device.md): firmware, memory, speed and flashing
+- [AGENTS.md](AGENTS.md): notes for coding agents
 
-## 来源与许可
+## Not there yet
 
-本项目由 [Susuki](https://github.com/Baylel-Games/susuki) 改造而来，沿用它的切片美术、素材导出工具和 5 × 7 字体，《夜班邮差》的车辆、房屋和草木由 Codex 参考原项目的画法新画，运行时为 AI Passport 重新编写。原来的桌面引擎（Rust、WebGPU）在改造前的提交 [c791459](https://github.com/lewangdev/susuki-ai-passport/tree/c791459) 里。代码使用 [MIT](LICENSE) 许可。
+- **Below 30 pictures a second in heavy traffic.** On one Motion model, Night Post runs at 28 to 30 while driving and at about 26 with four or five cars in view. The numbers are in [docs/pseudo-3d.md](docs/pseudo-3d.md). Colours, the feel of the buttons, volume and tilt direction still need a person to check them one by one.
+- The camera cannot turn. A level is at most 40 × 48 cells, and the 5 MB limit for the art pack usually comes first: ground of 28 × 30 cells takes about 2.3 MB.
+- Upright only. There is no interface for the network or for recording.
 
-板级支持代码来自 [FoloToy/ai-passport](https://github.com/FoloToy/ai-passport)，同为 [MIT](port/passport/components/bsp/LICENSE)。中文字体是 [Fusion Pixel](https://github.com/TakWolf/fusion-pixel-font)，使用 [OFL 1.1](fonts/OFL.txt)。
+## Origins and licences
+
+This project grew out of [Susuki](https://github.com/Baylel-Games/susuki) and keeps its slice art, art export tools and 5 × 7 font. Codex drew the vehicles, houses and plants of Night Post anew in the manner of the original, and the runtime was written again for the AI Passport. The old desktop engine (Rust, WebGPU) is in commit [c791459](https://github.com/lewangdev/susuki-ai-passport/tree/c791459). The code is under the [MIT](LICENSE) licence.
+
+The board support code comes from [FoloToy/ai-passport](https://github.com/FoloToy/ai-passport), also [MIT](port/passport/components/bsp/LICENSE). The Chinese font is [Fusion Pixel](https://github.com/TakWolf/fusion-pixel-font), under [OFL 1.1](fonts/OFL.txt).

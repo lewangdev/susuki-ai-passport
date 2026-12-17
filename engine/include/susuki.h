@@ -11,6 +11,18 @@
 
 enum { SU_W = 120, SU_H = 160, SU_PX_W = 240, SU_PX_H = 320, SU_TICK_HZ = 60, SU_FRAME_TICKS = 2, SU_RATE = 16000, SU_TILE = 32 };
 
+// ---- language ----------------------------------------------------------------------------------------------------
+// One source, two languages: SU_T("开始", "Start") is the Chinese text, or the English one when built with SU_LANG=en.
+// Only constants, so it also works in static tables. English is wider: use SU_EN where the layout has to differ.
+#ifndef SU_EN
+#define SU_EN 0
+#endif
+#if SU_EN
+#define SU_T(zh, en) en
+#else
+#define SU_T(zh, en) zh
+#endif
+
 // ---- numbers -----------------------------------------------------------------------------------------------------
 typedef int32_t fx;        // 16.16 fixed point
 typedef uint16_t su_ang;   // 65536 is a whole turn. 0 is up the map (north), and it grows clockwise

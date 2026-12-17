@@ -11,6 +11,8 @@
 - `FoloToy-AI-Passport-full.bin` 是完整镜像，写到 `0x0`。
 - `FoloToy-AI-Passport.bin` 只有应用，写到 `0x10000`。
 
+英文版用 `SU_LANG=en ./susuki firmware night-post` 编译，产物在 `build/night-post-en/`。刷英文版时，`flash` 前面也要加上 `SU_LANG=en`。
+
 ## 刷机
 
 ```sh

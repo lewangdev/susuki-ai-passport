@@ -8,21 +8,26 @@ help() {
 ./susuki new NAME                 copy games/template to games/NAME
 ./susuki run NAME                 play in a window (macOS). Keys: up, down, Return; T tilts with the mouse
 ./susuki bench NAME [options]     no window: the stand-in player plays, PASS or FAIL. --help lists the options
+./susuki art [WORD]               list the ready-made objects a game can use
 ./susuki sheet NAME               draw every object at eight headings into build/NAME/sheet.png
 ./susuki test                     the engine's tests, and every game's bench
 ./susuki firmware NAME            build build/NAME/FoloToy-AI-Passport-full.bin with ESP-IDF 5.5.3
 ./susuki perf NAME                count the instructions a picture takes, in an emulated ESP32-C3
 ./susuki flash NAME PORT          write the game to a device. Replaces what is on it
+
+SU_LANG=en before any of these builds the English version, in build/NAME-en.
 T
 }
+case "${SU_LANG:=zh}" in zh) tail="" ;; en) tail="-en" ;; *) echo "SU_LANG is zh or en." >&2; exit 2 ;; esac
+export SU_LANG
 need_game() { [[ -f "games/${1:-}/art.json" ]] || { echo "No game \"${1:-}\". There are: $(ls games | xargs)" >&2; exit 2; }; }
 host() {            # host NAME: builds build/NAME/play when something it needs is newer
-    local name="$1" out="build/$1" window=()
+    local name="$1" out="build/$1$tail" window=()
     mkdir -p "$out"
-    if [[ ! -f "$out/pack.bin" || -n "$(find "games/$name" engine/src assets/objects.json tools/pack.js tools/stack.js tools/land.js fonts -newer "$out/pack.bin" -type f -print -quit)" ]]; then node tools/pack.js "games/$name" --out "$out"; fi
+    if [[ ! -f "$out/pack.bin" || -n "$(find "games/$name" engine/src assets/objects.json tools/pack.js tools/stack.js tools/land.js fonts -newer "$out/pack.bin" -type f -print -quit)" || -n "$(find games -path "*/assets/*" -newer "$out/pack.bin" -type f -print -quit)" ]]; then node tools/pack.js "games/$name" --out "$out"; fi
     if [[ ! -x "$out/play" || -n "$(find "games/$name" engine port/host "$out/pack.h" susuki -newer "$out/play" -type f -print -quit)" ]]; then
         [[ "$(uname)" == Darwin ]] && window=(-DSU_WINDOW -fobjc-arc port/host/window_mac.m -framework Cocoa -framework AudioToolbox)
-        "${CC:-cc}" -std=gnu11 -O2 -g -Wall -Wextra -Werror ${SU_CFLAGS:-} -Iengine/include -Iengine/src -Iport/host -I"$out" "games/$name"/*.c engine/src/*.c port/host/host.c ${window[@]+"${window[@]}"} -o "$out/play"
+        "${CC:-cc}" -std=gnu11 -O2 -g -Wall -Wextra -Werror ${SU_CFLAGS:-} $([[ -z "$tail" ]] || echo -DSU_EN=1) -Iengine/include -Iengine/src -Iport/host -I"$out" "games/$name"/*.c engine/src/*.c port/host/host.c ${window[@]+"${window[@]}"} -o "$out/play"
     fi
 }
 idf() {
@@ -44,16 +49,17 @@ case "$cmd" in
         id="$(echo "$name" | tr -d - | cut -c1-12)"
         sed -i.bak -e "s/\.id = \"template\", \.title = \"Template\"/.id = \"$id\", .title = \"$name\"/" -e "1s/.*/\/\/ $name/" "games/$name/game.c"; rm -f "games/$name/game.c.bak"
         echo "games/$name is ready: ./susuki bench $name" ;;
-    run) need_game "${1:-}"; host "$1"; mkdir -p "build/$1/saves"; exec "build/$1/play" "build/$1/pack.bin" --window --save "build/$1/saves" "${@:2}" ;;
-    bench) need_game "${1:-}"; host "$1"; mkdir -p out; exec "build/$1/play" "build/$1/pack.bin" --bench "${@:2}" ;;
-    sheet) need_game "${1:-}"; node tools/pack.js "games/$1" --out "build/$1" --sheet ;;
+    run) need_game "${1:-}"; host "$1"; b="build/$1$tail"; mkdir -p "$b/saves"; exec "$b/play" "$b/pack.bin" --window --save "$b/saves" "${@:2}" ;;
+    bench) need_game "${1:-}"; host "$1"; mkdir -p out; exec "build/$1$tail/play" "build/$1$tail/pack.bin" --bench "${@:2}" ;;
+    sheet) need_game "${1:-}"; node tools/pack.js "games/$1" --out "build/$1$tail" --sheet ;;
+    art) exec node tools/catalog.js "${1:-}" ;;
     test) exec tests/run.sh ;;
     firmware) need_game "${1:-}"; host "$1"; idf; exec tools/firmware.sh "$1" ;;
     perf) need_game "${1:-}"; host "$1"; idf; exec tools/perf.sh "$1" ;;
     flash)
         need_game "${1:-}"; [[ -n "${2:-}" ]] || { echo "Which port? For example: ./susuki flash $1 /dev/cu.usbmodem1101" >&2; exit 2; }
-        [[ -f "build/$1/FoloToy-AI-Passport-full.bin" ]] || { echo "First: ./susuki firmware $1" >&2; exit 2; }
-        idf; exec python -m esptool --chip esp32c3 --port "$2" --baud 460800 write_flash 0x0 "build/$1/FoloToy-AI-Passport-full.bin" ;;
+        [[ -f "build/$1$tail/FoloToy-AI-Passport-full.bin" ]] || { echo "First: ./susuki firmware $1" >&2; exit 2; }
+        idf; exec python -m esptool --chip esp32c3 --port "$2" --baud 460800 write_flash 0x0 "build/$1$tail/FoloToy-AI-Passport-full.bin" ;;
     help|-h|--help) help ;;
     *) help; exit 2 ;;
 esac

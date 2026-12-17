@@ -20,8 +20,8 @@ static su_ang turntable;                                            // on the ti
 static su_sway hand;                                               // ... and on a Motion model it follows the hand
 static int shown, most_lean, most_turn;                            // shown: ticks on the title with the sensor working
 static int steer_by;                                               // what the settings page changes; saved.tilt is what is kept
-static const char *const steer_names[] = { "按键", "体感" };
-static su_choice steering = { "操作", steer_names, 2, &steer_by };
+static const char *const steer_names[] = { SU_T("按键", "Keys"), SU_T("体感", "Tilt") };
+static su_choice steering = { SU_T("操作", "Steer"), steer_names, 2, &steer_by };
 static int light_at, jumps, aloft;                                         // light_at: 0..LETTERS * 64, the hour it looks like
 static int32_t time_left;                                          // ticks
 static bool won, new_best, leaning, steady, can_lean, gave_up;             // leaning: this drive is steered by tilting. gave_up: the sensor failed
@@ -167,7 +167,7 @@ static void drive(const su_input *in) {
 
 static void play(const su_input *in) {
     if (leaning && in->tilt == SU_TILT_STEADY) return;              // the clock waits too
-    if (leaning && in->tilt == SU_TILT_OFF) { leaning = false; gave_up = true; lost_tilt++; go(PAUSE); say("体感断开，换按键"); return; }
+    if (leaning && in->tilt == SU_TILT_OFF) { leaning = false; gave_up = true; lost_tilt++; go(PAUSE); say(SU_T("体感断开，换按键", "Use buttons now")); return; }
     if (leaning && wheel) su_awake();
     drive(in);
     traffic_tick();
@@ -226,7 +226,7 @@ static void tick(const su_input *in) {
     // The camera looks ahead of the van, and takes its time to get there.
     const fx ahead = now == PLAY ? 22 : 0;
     su_cam.x += (van.x + su_ahead_x(van.heading, van.speed * ahead) - su_cam.x) / 14; su_cam.y += (van.y + su_ahead_y(van.heading, van.speed * ahead) * 3 / 2 - su_cam.y) / 14;
-    su_cam.clear = now == PLAY; su_cam.ay = at_home() ? 82 : 88;
+    su_cam.clear = now == PLAY; su_cam.ay = !at_home() ? 88 : SU_EN ? 85 : 82;
     if (light_at < delivered * 64 && su_ticks() % 6 == 0) light_at += 4;
     // Leaves and petals come off the trees near by.
     if (su_ticks() % 10 == 0) for (int i = 0; i < 3; i++) {
@@ -278,7 +278,7 @@ static void hud(void) {
     if (leaning && !steady) {                                        // how far the wheel is turned
         su_rect(SU_W / 2 - 18, 151, 37, 3, SU_INK); su_rect(SU_W / 2, 150, 1, 5, SU_SILVER); su_rect(SU_W / 2 - 1 + wheel * 16 / 100, 150, 3, 5, SU_GOLD);
     }
-    const char *tip = steady ? "拿稳，别动" : notice_left ? notice : said < 300 ? said++, leaning ? "左右倾斜转弯" : "上键左 下键右" : NULL;
+    const char *tip = steady ? SU_T("拿稳，别动", "Hold still") : notice_left ? notice : said < 300 ? said++, leaning ? SU_T("左右倾斜转弯", "Tilt to steer") : SU_T("上键左 下键右", "UP: L  DOWN: R") : NULL;
     if (tip) su_label((SU_W - su_text_w(tip)) / 2, 138, SU_WHITE, tip);
 }
 
@@ -306,21 +306,24 @@ static void draw(void) {
     if (now != TITLE) su_dim(0, 0, SU_W, SU_H);
     if (now == SETTINGS) { su_settings_draw(); return; }
     if (now == TITLE) {
-        su_title(11, SU_WHITE, SU_RED, "夜班邮差");
-        su_rect(16, 45, 11, 1, SU_GOLD); su_rect(93, 45, 11, 1, SU_GOLD); su_small(31, 42, SU_BLACK, "NIGHT POST"); su_small(30, 41, SU_GOLD, "NIGHT POST");
+        if (SU_EN) { su_title(4, SU_WHITE, SU_RED, "Night"); su_title(27, SU_WHITE, SU_RED, "Post"); }
+        else {
+            su_title(11, SU_WHITE, SU_RED, SU_T("夜班邮差", ""));
+            su_rect(16, 45, 11, 1, SU_GOLD); su_rect(93, 45, 11, 1, SU_GOLD); su_small(31, 42, SU_BLACK, "NIGHT POST"); su_small(30, 41, SU_GOLD, "NIGHT POST");
+        }
         su_battery_draw(94, 3);
-        snprintf(text, sizeof text, "最好：剩%d秒", saved.best);
-        su_strip(142, SU_GOLD, shown && shown < 360 ? "歪一歪，车会动" : saved.best ? text : "午夜前送完六封信");
-        su_menu_draw(&menu, 107, (const char *const[]){ "开始送信", "系统设置" });
+        snprintf(text, sizeof text, SU_T("最好：剩%d秒", "Best: %ds left"), saved.best);
+        su_strip(142, SU_GOLD, shown && shown < 360 ? SU_T("歪一歪，车会动", "Tilt me!") : saved.best ? text : SU_T("午夜前送完六封信", "Six by midnight"));
+        su_menu_draw(&menu, 107, (const char *const[]){ SU_T("开始送信", "Start"), SU_T("系统设置", "Settings") });
     } else if (now == PAUSE) {
-        su_window(30, 84, "暂停");
-        su_menu_draw(&menu, 60, (const char *const[]){ "继续送信", "系统设置", "回到标题" });
+        su_window(30, 84, SU_T("暂停", "Paused"));
+        su_menu_draw(&menu, 60, (const char *const[]){ SU_T("继续送信", "Resume"), SU_T("系统设置", "Settings"), SU_T("回到标题", "Title") });
         if (notice_left) su_strip(130, SU_WHITE, notice);
     } else {
-        su_window(24, 100, won ? "全部送达" : "午夜到了");
-        if (won) snprintf(text, sizeof text, new_best ? "新纪录：剩%d秒" : "还剩%d秒", secs_left); else snprintf(text, sizeof text, "送到了%d封", delivered);
+        su_window(24, 100, won ? SU_T("全部送达", "All done!") : SU_T("午夜到了", "Midnight!"));
+        if (won) snprintf(text, sizeof text, new_best ? SU_T("新纪录：剩%d秒", "Record: %ds left") : SU_T("还剩%d秒", "%ds left"), secs_left); else snprintf(text, sizeof text, SU_T("送到了%d封", "%d of 6 sent"), delivered);
         su_text_mid(58, won ? SU_GOLD : SU_SKY, text);
-        su_menu_draw(&menu, 84, (const char *const[]){ "再送一晚", "回到标题" });
+        su_menu_draw(&menu, 84, (const char *const[]){ SU_T("再送一晚", "Play again"), SU_T("回到标题", "Title") });
     }
 }
 
@@ -358,4 +361,4 @@ static void report(void) {
     if (scene == 2) su_check("midnight ends the run", now == OVER && !won);
 }
 
-const su_game game = { .id = "nightpost", .title = "夜班邮差 Night Post", .idle_secs = 120, .start = start, .tick = tick, .draw = draw, .autoplay = autoplay, .done = done, .report = report };
+const su_game game = { .id = "nightpost", .title = SU_T("夜班邮差 Night Post", "Night Post"), .idle_secs = 120, .start = start, .tick = tick, .draw = draw, .autoplay = autoplay, .done = done, .report = report };

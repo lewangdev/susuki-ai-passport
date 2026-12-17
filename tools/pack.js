@@ -176,13 +176,14 @@ function buildLevel(name, file, art, objects, ramps) {
 }
 
 // ---- letters ---------------------------------------------------------------------------------------------------
-function lettersOf(dir) {
+function lettersOf(dir, english) {
   const set = new Set();
   for (let c = 32; c < 127; c++) set.add(c);
   const read = d => fs.readdirSync(d, { withFileTypes: true }).forEach(e => {
     if (e.isDirectory()) read(path.join(d, e.name));
     else if (/\.[ch]$/.test(e.name)) {
-      const text = fs.readFileSync(path.join(d, e.name), "utf8").replace(/\/\*[^]*?\*\/|\/\/[^\n]*/g, "");
+      let text = fs.readFileSync(path.join(d, e.name), "utf8").replace(/\/\*[^]*?\*\/|\/\/[^\n]*/g, "");
+      if (english) text = text.replace(/\bSU_T\(\s*"(?:[^"\\]|\\.)*"\s*,/g, "");      // the Chinese half of SU_T("中文", "English")
       for (const ch of text) if (ch.codePointAt(0) > 126) set.add(ch.codePointAt(0));
     }
   });
@@ -216,8 +217,7 @@ function main() {
   const out = args.includes("--out") ? args[args.indexOf("--out") + 1] : path.join(ROOT, "build", path.basename(game));
   const art = JSON.parse(fs.readFileSync(path.join(game, "art.json"), "utf8"));
   const tilt = (art.tilt || S.TILT) * Math.PI / 180, squash = Math.sin(tilt), rise = Math.cos(tilt);
-  const dirs = [{ dir: path.join(ROOT, "assets"), json: JSON.parse(fs.readFileSync(path.join(ROOT, "assets/objects.json"), "utf8")) }];
-  if (fs.existsSync(path.join(game, "assets/objects.json"))) dirs.unshift({ dir: path.join(game, "assets"), json: JSON.parse(fs.readFileSync(path.join(game, "assets/objects.json"), "utf8")) });
+  const dirs = S.artDirs(ROOT, game);
 
   // Ramps are 16 tones in a row, from shade to light: the engine moves grass up and down them.
   const ramps = {}, pinned = [];
@@ -226,7 +226,7 @@ function main() {
   if (rampEnd > 81) fail("at most five ramps");
   const objects = Object.entries(art.objects || {}).map(([n, s]) => loadObject(n, s, dirs, art));
   const levels = Object.entries(art.levels || {}).map(([n, f]) => buildLevel(n, path.join(game, f), art, objects, ramps));
-  const font = makeFont(lettersOf(game));
+  const font = makeFont(lettersOf(game, process.env.SU_LANG === "en"));
 
   const count = new Map(), glow = [];
   for (const o of objects) for (const g of o.glow) if (!glow.includes(g)) glow.push(g);

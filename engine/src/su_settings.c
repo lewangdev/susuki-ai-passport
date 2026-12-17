@@ -6,7 +6,7 @@
 enum { VERSION = 1, FIXED = 4, MORE = 2, STEP = 10 };
 typedef struct { uint8_t volume, light; uint16_t idle; } chosen;
 static const uint16_t sleeps[] = { 30, 60, 120, 300, 0 };
-static const char *const sleep_names[] = { "30 秒", "1 分钟", "2 分钟", "5 分钟", "常亮" };
+static const char *const sleep_names[] = { SU_T("30 秒", "30 sec"), SU_T("1 分钟", "1 min"), SU_T("2 分钟", "2 min"), SU_T("5 分钟", "5 min"), SU_T("常亮", "Never") };
 enum { SLEEPS = sizeof sleeps / sizeof *sleeps };
 static const su_choice *extra;
 static int extras, at;
@@ -59,16 +59,16 @@ bool su_settings_tick(const su_input *in) {
 void su_settings_draw(void) {
     enum { X = 12, W = SU_W - 2 * X, PITCH = 17, RIGHT = X + W - 4 };
     const int rows = FIXED + extras, high = 26 + rows * PITCH + 17, top = (SU_H - high) / 2;
-    su_window(top, high, "设置");
+    su_window(top, high, SU_T("设置", "Settings"));
     for (int i = 0; i < rows; i++) {
         const int y = top + 26 + i * PITCH; const bool here = i == at, back = i == rows - 1;
         const int base = !here ? SU_SLATE : editing ? SU_LIME : SU_GOLD, ink = here ? SU_INK : SU_WHITE;
         su_rect(X + 1, y, W - 2, 15, base); su_rect(X, y + 1, W, 13, base);
-        su_text(X + 5, y + 1, ink, back ? "返回" : i == 0 ? "音量" : i == 1 ? "亮度" : i == 2 ? "息屏" : extra[i - 3].name);
+        su_text(X + 5, y + 1, ink, back ? SU_T("返回", "Back") : i == 0 ? SU_T("音量", "Vol") : i == 1 ? SU_T("亮度", "Light") : i == 2 ? SU_T("息屏", "Sleep") : extra[i - 3].name);
         if (back) continue;
         if (i < 2) {
             const int value = i ? su_light_now() : su_volume_now();
-            for (int k = 0; k < 10; k++) su_rect(43 + k * 4, y + 4, 3, 7, k * 10 < value ? here ? SU_INK : SU_LIME : here ? editing ? SU_GREEN : SU_ORANGE : SU_INK);
+            for (int k = 0; k < 10; k++) su_rect(SU_EN ? 48 + k * 3 : 43 + k * 4, y + 4, SU_EN ? 2 : 3, 7, k * 10 < value ? here ? SU_INK : SU_LIME : here ? editing ? SU_GREEN : SU_ORANGE : SU_INK);
             char text[8]; snprintf(text, sizeof text, "%d%%", value);
             su_small(RIGHT - su_small_w(text), y + 4, ink, text);
             continue;
@@ -78,5 +78,5 @@ void su_settings_draw(void) {
         su_text(mid - w / 2, y + 1, ink, value);
         if (here && editing) { su_chevron(mid - 25, y + 7, -1, ink); su_chevron(mid + 23, y + 7, 1, ink); }
     }
-    su_text_mid(top + 26 + rows * PITCH + 1, SU_LIME, at == rows - 1 ? "确定返回" : !editing ? "上下选 确定改" : at < 2 ? "上加下减 确定好" : "上下换 确定好");
+    su_text_mid(top + 26 + rows * PITCH + 1, SU_LIME, at == rows - 1 ? SU_T("确定返回", "OK: back") : !editing ? SU_T("上下选 确定改", "OK: change") : at < 2 ? SU_T("上加下减 确定好", "UP +  DOWN -") : SU_T("上下换 确定好", "UP/DOWN, OK"));
 }
