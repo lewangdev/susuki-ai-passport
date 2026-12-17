@@ -1,0 +1,13 @@
+# Built by ./susuki firmware NAME, which passes SU_GAME (the game's folder name) and, for ./susuki perf, SU_PERF.
+cmake_minimum_required(VERSION 3.16)
+set(PROJECT_VER "1.0.0")
+if(NOT SU_GAME)
+    message(FATAL_ERROR "Build with ./susuki firmware NAME")
+endif()
+set(EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/../../engine")
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+idf_build_set_property(MINIMAL_BUILD ON)
+idf_build_set_property(SU_GAME "${SU_GAME}")
+idf_build_set_property(SU_PERF "${SU_PERF}")
+idf_build_set_property(SU_DEMO "${SU_DEMO}")
+project(FoloToy-AI-Passport)

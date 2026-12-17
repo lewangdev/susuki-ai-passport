@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Everything that can be checked without a device. Each step is independent, so they run at the same time.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/susuki-test.XXXXXX")"; trap 'rm -rf -- "$tmp"' EXIT
+failed=0
+step() { local name="$1"; shift; ( if "$@" > "$tmp/$name.log" 2>&1; then echo "PASS  $name"; else echo "FAIL  $name"; grep -E "FAIL|rror" "$tmp/$name.log" | head -8 | sed 's/^/      /'; touch "$tmp/failed"; fi ) & }
+
+engine() {
+    "${CC:-cc}" -std=gnu11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iengine/include -Iengine/src -Ibuild/template tests/test_engine.c engine/src/*.c -lm -o "$tmp/engine"
+    "$tmp/engine" build/template/pack.bin
+}
+same_twice() {        # the same seed gives the same pictures and sound
+    local a b; a="$("build/$1/play" "build/$1/pack.bin" --bench | grep hash)"; b="$("build/$1/play" "build/$1/pack.bin" --bench | grep hash)"; [[ "$a" == "$b" ]]
+}
+replay() {            # recorded keys give the recorded run. night-post: the template needs none to be pressed for long
+    "build/$1/play" "build/$1/pack.bin" --ticks 1500 --record "$tmp/keys" | grep hash > "$tmp/a"
+    "build/$1/play" "build/$1/pack.bin" --ticks 1500 --keys "$tmp/keys" | grep hash > "$tmp/b"; cmp "$tmp/a" "$tmp/b"
+}
+packs_bad() {         # the packer refuses what would only show on the device
+    local g="$tmp/games/x"; mkdir -p "$tmp/games"; cp -R games/template "$g"; printf 'static const char *s = "\xf0\xa0\x80\x80";\n' >> "$g/game.c"
+    ! node tools/pack.js "$g" --out "$tmp/x" || return 1
+    cp games/template/game.c "$g/"; echo '?' >> "$g/meadow.txt"; ! node tools/pack.js "$g" --out "$tmp/x" || return 1
+}
+new_game() {          # ./susuki new, in a copy of the repository
+    mkdir "$tmp/copy"; cp -R susuki engine port tools fonts assets "$tmp/copy/"; mkdir "$tmp/copy/games"; cp -R games/template "$tmp/copy/games/"
+    (cd "$tmp/copy" && ./susuki new moon-garden && ./susuki bench moon-garden && grep -q '"moongarden"' games/moon-garden/game.c && ! ./susuki new moon-garden && ! ./susuki new ../x)
+}
+
+# An old program must not stand in for one that does not build.
+for g in $(ls games); do rm -f "build/$g/play"; ( ./susuki bench "$g" --ticks 2 > /dev/null 2>&1 || true ) & done; wait
+for g in $(ls games); do [[ -x "build/$g/play" ]] || { echo "FAIL  $g does not build"; ./susuki bench "$g" --ticks 2; exit 1; }; done
+step engine engine
+step replay replay night-post
+step packer-refuses-bad-input packs_bad
+step new-game new_game
+for g in $(ls games); do step "$g-same-twice" same_twice "$g"; for s in 1 2 3; do step "$g-seed-$s" "build/$g/play" "build/$g/pack.bin" --bench --seed "$s"; done; done
+for s in 1 2; do step "night-post-scene-$s" build/night-post/play build/night-post/pack.bin --bench --scene "$s"; done
+step night-post-tilt build/night-post/play build/night-post/pack.bin --bench --scene 4 --motion
+step night-post-motion-keys build/night-post/play build/night-post/pack.bin --bench --scene 6 --motion
+step night-post-title-tilt build/night-post/play build/night-post/pack.bin --bench --scene 7 --motion
+step night-post-settings build/night-post/play build/night-post/pack.bin --bench --scene 8
+step night-post-settings-motion build/night-post/play build/night-post/pack.bin --bench --scene 8 --motion
+step night-post-no-sensor build/night-post/play build/night-post/pack.bin --bench --scene 4
+step night-post-sensor-fails build/night-post/play build/night-post/pack.bin --bench --scene 5 --motion
+wait
+[[ ! -e "$tmp/failed" ]] || failed=1
+(( failed )) && echo "Tests: FAIL" || echo "Tests: PASS"
+exit $failed

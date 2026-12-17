@@ -1,6 +1,0 @@
-*.png binary
-*.mp3 binary
-*.pcm binary
-*.wav binary
-engine-credits.txt text eol=lf
-*.vra binary

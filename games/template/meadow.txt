@@ -1,0 +1,23 @@
+// One letter is a cell of 32 x 32 units. art.json's "legend" says what each letter is.
+TTTTTTTTTTTTTT
+T....L.....T.T
+T..T....##...T
+T......##..L.T
+T.L...##..T..T
+T....##......T
+T.T..#....T..T
+T....S..L....T
+T..T....T....T
+TTTTTTTTTTTTTT
+// How high each cell is: one digit a cell, in steps of "hill" px. Leave this out for flat land.
+heights
+22222222222222
+23322222111222
+34432222111122
+34432222211122
+33322222221122
+22211222222222
+22111122233322
+22111122344332
+22222222233222
+22222222222222
