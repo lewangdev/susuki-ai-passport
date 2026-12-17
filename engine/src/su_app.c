@@ -6,6 +6,7 @@
 enum { HOLD_TICKS = SU_TICK_HZ / 2, CONFIRM_MS = 40, RELEASE_MS = 120, SAVE_MAX = 512 };
 static su_input in;
 static uint32_t ticks, idle;
+static int idle_secs, light = 80;
 static bool asleep, waking;
 static int battery = -1, failed;
 
@@ -13,6 +14,10 @@ uint32_t su_ticks(void) { return ticks; }
 int su_battery(void) { return battery; }
 void su_set_battery(int percent) { battery = percent; }
 void su_awake(void) { idle = 0; }
+void su_idle(int secs) { idle_secs = secs > 0 ? secs : 0; }
+int su_idle_now(void) { return idle_secs; }
+void su_light(int percent) { light = su_clamp(percent, 10, 100); }       // never dark: the way back must be seen
+int su_light_now(void) { return light; }
 int su_failed_checks(void) { return failed; }
 void su_check(const char *name, bool ok) { printf("%s  %s\n", ok ? "PASS" : "FAIL", name); failed += !ok; }
 
@@ -29,6 +34,7 @@ void su_boot(uint32_t seed, int scene) {
     memset(&in, 0, sizeof in);
     ticks = idle = 0; asleep = waking = false; su_quiet(false); su_tilt_reset();
     su_seed(seed);
+    su_settings_load();
     su_sky(15, 0x303050, 0xffffff);
     game.start(scene);
 }
@@ -55,7 +61,7 @@ void su_step(const bool raw[SU_KEYS]) {
     su_bits_tick();
     if (su_cam.shake > 0 && ticks % 4 == 0) su_cam.shake--;
     game.tick(&in);
-    if (game.idle_secs > 0 && idle >= (uint32_t)game.idle_secs * SU_TICK_HZ) { asleep = true; su_quiet(true); }
+    if (idle_secs > 0 && idle >= (uint32_t)idle_secs * SU_TICK_HZ) { asleep = true; su_quiet(true); }
 }
 
 bool su_render(void) {
@@ -68,21 +74,23 @@ bool su_render(void) {
 typedef struct { uint32_t magic, version, size, sum; } save_head;
 static uint32_t sum_of(const uint8_t *p, size_t n, uint32_t h) { while (n--) h = (h ^ *p++) * 16777619u; return h; }
 
-bool su_save(int version, const void *data, size_t size) {
+bool su_store(const char *name, int version, const void *data, size_t size) {
     static uint8_t block[sizeof(save_head) + SAVE_MAX];
     if (size > SAVE_MAX) return false;
     save_head h = { 0x56535553u, (uint32_t)version, (uint32_t)size, 0 };
     h.sum = sum_of(data, size, sum_of((const uint8_t *)&h, 12, 2166136261u));
     memcpy(block, &h, sizeof h); memcpy(block + sizeof h, data, size);
-    return su_port_store(game.id, block, sizeof h + size);
+    return su_port_store(name, block, sizeof h + size);
 }
 
-bool su_load(int version, void *data, size_t size) {
+bool su_fetch_save(const char *name, int version, void *data, size_t size) {
     static uint8_t block[sizeof(save_head) + SAVE_MAX];
     save_head h;
-    if (size > SAVE_MAX || su_port_fetch(game.id, block, sizeof block) != sizeof h + size) return false;
+    if (size > SAVE_MAX || su_port_fetch(name, block, sizeof block) != sizeof h + size) return false;
     memcpy(&h, block, sizeof h);
     if (h.magic != 0x56535553u || h.version != (uint32_t)version || h.size != size || h.sum != sum_of(block + sizeof h, size, sum_of((const uint8_t *)&h, 12, 2166136261u))) return false;
     memcpy(data, block + sizeof h, size);
     return true;
 }
+bool su_save(int version, const void *data, size_t size) { return su_store(game.id, version, data, size); }
+bool su_load(int version, void *data, size_t size) { return su_fetch_save(game.id, version, data, size); }

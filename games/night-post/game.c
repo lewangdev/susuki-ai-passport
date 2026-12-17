@@ -4,18 +4,24 @@
 #include <string.h>
 #include "night_post.h"
 
+enum { FACING = SU_DEG(140) };                                     // how the van stands on the title: its nose and one side show
 enum { LETTERS = 6, DOORS = 16, FIRST_SECS = 70, MORE_SECS = 15, LIGHTS = LETTERS + 1 };
-typedef enum { TITLE, PLAY, PAUSE, OVER } page;
-typedef struct { uint16_t best; uint8_t tilt, quiet; } record;      // best: seconds left
+typedef enum { TITLE, PLAY, PAUSE, OVER, SETTINGS } page;
+typedef struct { uint16_t best; uint8_t tilt, spare; } record;      // best: seconds left
 
 van_t van;
 int van_target_x, van_target_y;
-static page now;
+static page now, came_from;                                         // came_from: where the settings were opened
 static record saved;
 static su_menu menu;
 static su_mark doors[DOORS];
 static int door_count, order[DOORS], delivered, secs_left, bumps, scene, said, pinned;
-static su_ang turntable;                                            // on the title the van turns to show itself
+static su_ang turntable;                                            // on the title the van turns to show itself ...
+static su_sway hand;                                               // ... and on a Motion model it follows the hand
+static int shown, most_lean, most_turn;                            // shown: ticks on the title with the sensor working
+static int steer_by;                                               // what the settings page changes; saved.tilt is what is kept
+static const char *const steer_names[] = { "按键", "体感" };
+static su_choice steering = { "操作", steer_names, 2, &steer_by };
 static int light_at, jumps, aloft;                                         // light_at: 0..LETTERS * 64, the hour it looks like
 static int32_t time_left;                                          // ticks
 static bool won, new_best, leaning, steady, can_lean, gave_up;             // leaning: this drive is steered by tilting. gave_up: the sensor failed
@@ -48,7 +54,7 @@ static void begin(void) {
     su_mark_find(MARK_START, 0, &at);
 
     van = (van_t){ .x = su_fx(at.x), .y = su_fx(at.y), .heading = at.heading };
-    van.h = su_ground(van.x, van.y); su_cam.x = van.x; su_cam.y = van.y; turntable = SU_DEG(140); light_at = 0; jumps = aloft = 0;
+    van.h = su_ground(van.x, van.y); su_cam.x = van.x; su_cam.y = van.y; turntable = FACING; light_at = 0; jumps = aloft = 0;
     for (door_count = 0; door_count < DOORS && su_mark_find(MARK_DOOR, door_count, &doors[door_count]); door_count++) order[door_count] = door_count;
     for (int i = door_count - 1; i > 0; i--) { int j = su_range(0, i), t = order[i]; order[i] = order[j]; order[j] = t; }
     // Not the next-door letter first: the start should be a drive.
@@ -61,7 +67,8 @@ static void begin(void) {
 
 static void go(page to) {
     now = to;
-    menu = (su_menu){ .at = 0, .count = to == OVER ? 2 : 3 };
+    menu = (su_menu){ .at = 0, .count = to == PAUSE ? 3 : 2 };
+    if (to == TITLE) { hand = (su_sway){ 0 }; shown = 0; }
     if (to != PLAY) su_hum(SU_PULSE, 0, 0);
 }
 
@@ -88,7 +95,6 @@ static void start(int which) {
         saved.tilt = 1;
     }
     gave_up = false;
-    su_volume(saved.quiet ? 0 : 70);
     begin(); song(true); go(TITLE);
     if (scene == 1) { delivered = LETTERS; time_left = 31 * SU_TICK_HZ; finish(true); }
     if (scene == 2) go(PLAY);
@@ -177,10 +183,25 @@ static void play(const su_input *in) {
     if (in->ticks[SU_OK] == 80 && van.speed == 0) go(PAUSE);        // stopped, and still on the brake
 }
 
-static void switches(int entry, const su_input *in) {
-    if (entry == 1 && !in->can_tilt) { say("没有体感，用按键"); SU_PLAY(sfx_low); }
-    else if (entry == 1) { saved.tilt = !saved.tilt || gave_up; gave_up = false; su_save(2, &saved, sizeof saved); }
-    if (entry == 2) { saved.quiet = !saved.quiet; su_volume(saved.quiet ? 0 : 70); su_save(2, &saved, sizeof saved); }
+static void settings_open(void) { came_from = now; now = SETTINGS; steer_by = saved.tilt; su_settings_open(&steering, 1); }
+static void settings(const su_input *in) {
+    steering.count = in->can_tilt ? 2 : 1;                          // a Standard model has only the buttons to choose from
+    if (!su_settings_tick(in)) return;
+    if (steer_by != saved.tilt) { saved.tilt = (uint8_t)steer_by; su_save(2, &saved, sizeof saved); }
+    if (in->can_tilt) gave_up = false;                              // the sensor is back: try it again
+    now = came_from;                                                // the menu is still where it was
+}
+
+static bool at_home(void) { return now == TITLE || (now == SETTINGS && came_from == TITLE); }
+// The title: it turns by itself, and once there is a hand to follow it stands still and leans with that.
+static void show(const su_input *in) {
+    su_sway_tick(&hand, in);
+    if (in->tilt == SU_TILT_READY) { turntable = (su_ang)(turntable + su_turn_to(turntable, FACING) / 12); shown++; }
+    else turntable += SU_DEG(0.6);
+    su_pose p = { 0 }; su_sway_pose(&hand, &p);
+    if (su_abs(p.roll) > most_lean) most_lean = su_abs(p.roll);
+    if (su_abs((int16_t)p.heading) > most_turn) most_turn = su_abs((int16_t)p.heading);
+    traffic_tick();
 }
 
 static void tick(const su_input *in) {
@@ -188,21 +209,24 @@ static void tick(const su_input *in) {
     steady = leaning && in->tilt == SU_TILT_STEADY; can_lean = in->can_tilt;
     if (now == PLAY) play(in);
     else {
-        if (in->hit[SU_UP] || in->hit[SU_DOWN]) SU_PLAY(sfx_move);
-        int pick = su_menu_tick(&menu, in);
-        if (now == OVER) {
+        if (in->hit[SU_UP] || in->hit[SU_DOWN] || in->click[SU_OK]) SU_PLAY(sfx_move);
+        const page was = now;
+        int pick = now == SETTINGS ? -1 : su_menu_tick(&menu, in);
+        if (now == SETTINGS) settings(in);
+        else if (now == OVER) {
             if (pick == 0) { begin(); song(true); drive_on(); }
             if (pick == 1) { begin(); song(true); go(TITLE); }
         } else {
             if (pick == 0) drive_on();
-            switches(pick, in);
-            if (now == TITLE) { turntable += SU_DEG(0.6); traffic_tick(); }
+            if (pick == 1) settings_open();
+            if (pick == 2) { begin(); song(true); go(TITLE); }
+            if (was == TITLE && now == TITLE) show(in);
         }
     }
     // The camera looks ahead of the van, and takes its time to get there.
     const fx ahead = now == PLAY ? 22 : 0;
     su_cam.x += (van.x + su_ahead_x(van.heading, van.speed * ahead) - su_cam.x) / 14; su_cam.y += (van.y + su_ahead_y(van.heading, van.speed * ahead) * 3 / 2 - su_cam.y) / 14;
-    su_cam.clear = now == PLAY; su_cam.ay = now == TITLE ? 76 : 88;
+    su_cam.clear = now == PLAY; su_cam.ay = at_home() ? 82 : 88;
     if (light_at < delivered * 64 && su_ticks() % 6 == 0) light_at += 4;
     // Leaves and petals come off the trees near by.
     if (su_ticks() % 10 == 0) for (int i = 0; i < 3; i++) {
@@ -261,7 +285,12 @@ static void hud(void) {
 static void draw(void) {
     const int dark = evening();
     su_world();
-    su_pose p = { van.x, van.y, van.h - su_ground(van.x, van.y), now == TITLE ? turntable : van.heading, now == TITLE ? 0 : van.pitch, now == TITLE ? 0 : van.roll };
+    su_pose p = { van.x, van.y, van.h - su_ground(van.x, van.y), van.heading, van.pitch, van.roll };
+    if (at_home()) {
+        p = (su_pose){ van.x, van.y, 0, turntable, 0, 0 };
+        su_sway_pose(&hand, &p);
+        p.alt = su_abs(su_sin14((su_ang)p.pitch)) * 68 + su_abs(su_sin14((su_ang)p.roll)) * 36;     // up, until the lowest wheel is on the road again
+    }
     if (p.alt < 0) p.alt = 0;
     su_draw_pose(OBJ_VAN, 0, &p, 0, SU_PLAIN);
     traffic_draw(dark);
@@ -273,39 +302,60 @@ static void draw(void) {
         return;
     }
 
-    const char *entries[] = { now == OVER ? "再送一晚" : now == PAUSE ? "继续送信" : "开始送信", now == OVER ? "回到标题" : saved.tilt && can_lean && !gave_up ? "操作：体感" : "操作：按键", saved.quiet ? "声音：关" : "声音：开" };
     char text[32];
     if (now != TITLE) su_dim(0, 0, SU_W, SU_H);
+    if (now == SETTINGS) { su_settings_draw(); return; }
     if (now == TITLE) {
-        su_label(36, 14, SU_GOLD, "夜班邮差");
-        if (saved.best) { snprintf(text, sizeof text, "最好：剩%d秒", saved.best); su_label((SU_W - su_text_w(text)) / 2, 30, SU_WHITE, text); }
-        else su_label(12, 30, SU_WHITE, "午夜前送完六封信");
-        su_panel(22, 96, 76, 56);
-    } else if (now == PAUSE) su_label(48, 30, SU_GOLD, "暂停");
-    else {
-        su_label(36, 24, won ? SU_GOLD : SU_SKY, won ? "全部送达" : "午夜到了");
+        su_title(11, SU_WHITE, SU_RED, "夜班邮差");
+        su_rect(16, 45, 11, 1, SU_GOLD); su_rect(93, 45, 11, 1, SU_GOLD); su_small(31, 42, SU_BLACK, "NIGHT POST"); su_small(30, 41, SU_GOLD, "NIGHT POST");
+        su_battery_draw(94, 3);
+        snprintf(text, sizeof text, "最好：剩%d秒", saved.best);
+        su_strip(142, SU_GOLD, shown && shown < 360 ? "歪一歪，车会动" : saved.best ? text : "午夜前送完六封信");
+        su_menu_draw(&menu, 107, (const char *const[]){ "开始送信", "系统设置" });
+    } else if (now == PAUSE) {
+        su_window(30, 84, "暂停");
+        su_menu_draw(&menu, 60, (const char *const[]){ "继续送信", "系统设置", "回到标题" });
+        if (notice_left) su_strip(130, SU_WHITE, notice);
+    } else {
+        su_window(24, 100, won ? "全部送达" : "午夜到了");
         if (won) snprintf(text, sizeof text, new_best ? "新纪录：剩%d秒" : "还剩%d秒", secs_left); else snprintf(text, sizeof text, "送到了%d封", delivered);
-        su_text_mid(50, SU_WHITE, text);
+        su_text_mid(58, won ? SU_GOLD : SU_SKY, text);
+        su_menu_draw(&menu, 84, (const char *const[]){ "再送一晚", "回到标题" });
     }
-    su_menu_draw(&menu, now == TITLE ? 100 : 84, entries);
-    if (notice_left) su_text_mid(now == TITLE ? 80 : 138, SU_WHITE, notice);
 }
 
 // ---- the stand-in player ----------------------------------------------------------------------------------------
+// Scene 8: opens the settings, volume up twice, brightness down three times, the other way to steer, and a long press to leave.
+static const uint8_t settings_keys[] = { SU_DOWN, SU_OK, SU_OK, SU_UP, SU_UP, SU_OK, SU_DOWN, SU_OK, SU_DOWN, SU_DOWN, SU_DOWN, SU_OK, SU_DOWN, SU_DOWN, SU_OK, SU_UP, SU_OK, SU_OK };
 static void autoplay(bool key[SU_KEYS], int tilt[2]) {
+    const unsigned t = su_ticks();
+    if (scene == 7) { tilt[0] = t < 90 ? 0 : t < 180 ? 60 : t < 270 ? -60 : 0; tilt[1] = t < 90 || t >= 360 ? 0 : t < 270 ? 0 : 60; return; }
+    if (scene == 8) {
+        const unsigned n = t / 30, last = sizeof settings_keys - 1;
+        if (n < last) key[settings_keys[n]] = t % 30 < 12; else key[settings_keys[last]] = t < last * 30 + 45;
+        return;
+    }
     if (now == TITLE || (now == PAUSE && scene != 3)) key[SU_OK] = su_ticks() % 40 < 12;
     else if (now == PLAY && scene != 2) drive_for_me(key);
     // It holds still while the grip is learned: a lean at that moment would become the middle.
     if (leaning) { tilt[0] = steady ? 0 : key[SU_DOWN] ? 50 : key[SU_UP] ? -50 : 0; key[SU_UP] = key[SU_DOWN] = false; }
     if (scene == 5 && delivered >= 2) tilt[0] = 999;
 }
-static bool done(void) { return scene != 1 && scene != 3 ? now == OVER : su_ticks() > 60; }
+static bool done(void) { if (scene >= 7) return su_ticks() > 660; return scene != 1 && scene != 3 ? now == OVER : su_ticks() > 60; }
 static void report(void) {
     printf("%d letters, %d s left, %d bumps, %d jumps\n", delivered, secs_left, bumps, jumps);
-    if (scene == 0 || scene >= 4) { su_check("all six letters arrive in time", won && delivered == LETTERS); su_check("the streets can be driven without many bumps", bumps <= 6); }
+    if (scene == 0 || (scene >= 4 && scene <= 6)) { su_check("all six letters arrive in time", won && delivered == LETTERS); su_check("the streets can be driven without many bumps", bumps <= 6); }
     if (scene == 5) su_check("a sensor that fails pauses the game, and the buttons finish it", lost_tilt == 1 && !leaning);
     if (scene == 1) { record r; su_check("the best time is saved", su_load(2, &r, sizeof r) && r.best == 31); }
+    if (scene == 7) {
+        su_check("the van on the title leans and turns with the hand", most_lean > SU_DEG(8) && most_turn > SU_DEG(20));
+        su_pose p = { 0 }; su_sway_pose(&hand, &p); su_check("and stands still again when the hand does", su_abs(p.roll) < SU_DEG(2) && su_abs(p.pitch) < SU_DEG(2));
+    }
+    if (scene == 8) {
+        su_check("the settings change volume and brightness", su_volume_now() == 90 && su_light_now() == 50);
+        su_check("and how it is steered, where there is a choice", now == TITLE && saved.tilt == !can_lean);
+    }
     if (scene == 2) su_check("midnight ends the run", now == OVER && !won);
 }
 
-const su_game game = { .id = "nightpost", .title = "夜班邮差 Night Post", .idle_secs = 90, .start = start, .tick = tick, .draw = draw, .autoplay = autoplay, .done = done, .report = report };
+const su_game game = { .id = "nightpost", .title = "夜班邮差 Night Post", .idle_secs = 120, .start = start, .tick = tick, .draw = draw, .autoplay = autoplay, .done = done, .report = report };

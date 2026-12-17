@@ -46,7 +46,7 @@ picture: a change that compiles can still look wrong.
 | `engine/include/susuki.h` | The whole API, with comments. Read this first |
 | `engine/src/` | The engine. No ESP-IDF, no floating point, no allocation. It knows no game |
 | `games/template/` | The smallest whole game, about 70 lines: start here |
-| `games/night-post/` | A finished game: menus, saves, traffic, sound, tilt |
+| `games/night-post/` | A finished game: title, settings, saves, traffic, sound, tilt |
 | `games/NAME/art.json`, `*.txt` | What a game is made of, and its levels. `docs/art.md` |
 | `port/host/` | Desktop: `--bench`, pictures, video, the macOS window |
 | `port/passport/` | Device: ESP-IDF project and the board support package. `docs/device.md` |
@@ -84,6 +84,10 @@ before, and what a device really measured. The emulator's count does not predict
 - The device port fuses gyroscope and accelerometer samples through `su_feel`; games only read `tilt_x` and `tilt_y`.
 - Tilt exists only on Motion models. A game must be playable without it. Call `su_tilt_center` when play starts or goes
   on, stop the clock while `tilt` is `SU_TILT_STEADY`, and pause and go on with the buttons when it turns `SU_TILT_OFF`.
+- Volume, brightness and when the screen goes off belong to the player. Open the engine's page (`su_settings_open`, then
+  `su_settings_tick` and `su_settings_draw`); the engine saves them apart from the game's save. Do not set them in a game.
+- Games share one look: `su_title`, `su_menu_draw`, `su_window`, `su_strip`. On the title the hero stands between the name
+  and the menu and follows the hand: `su_sway_tick` in `tick`, `su_sway_pose` in `draw`. Night Post shows how.
 - No LVGL. The engine owns the panel, so it also blacks out the round corners.
 - `su_save` writes flash and stops the picture for a moment: save at the end of a run, not in the middle.
 - The pack may be 5 MB. Ground is the biggest part: a smaller level first, then fewer `paints` and `turns`. Look at the list `./susuki sheet` prints.

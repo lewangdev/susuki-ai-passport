@@ -80,7 +80,7 @@ extern bool su_big_endian;                               // the panel takes the 
 // The shared analogue pin, for ports whose keys are not already filtered: returns the key that counts, or -1.
 typedef struct { int locked, candidate, ms; } su_filter;
 int su_filter_tick(su_filter *f, int raw, int ms);
-// engine -> ports
+// engine -> ports. A game has two saves: its id, and its id with ".s" for the settings.
 bool su_port_store(const char *game, const void *data, size_t size);
 size_t su_port_fetch(const char *game, void *data, size_t size);
 // engine files -> each other
@@ -93,6 +93,10 @@ void su_lit_start(void);
 extern uint8_t su_remap[SU_LEVELS * 256];               // su_p.remap, copied into RAM by su_lit_start
 void su_bits_tick(void);
 void su_quiet(bool on);                                  // the screen is off: no sound, and the music waits
+void su_settings_load(void);                             // what the player chose, or what the game starts with
+bool su_store(const char *name, int version, const void *data, size_t size);
+bool su_fetch_save(const char *name, int version, void *data, size_t size);
+void su_chevron(int x, int y, int way, int colour);      // 3 x 5; way 1 points right, -1 left
 void su_tilt_reset(void);
 void su_tilt_tick(su_input *in);
 extern int su_wind_tick;

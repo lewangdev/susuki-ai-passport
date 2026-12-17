@@ -54,12 +54,16 @@ typedef struct {
 typedef enum { SU_TILT_OFF, SU_TILT_STEADY, SU_TILT_READY } su_tilt;
 bool su_tilt_center(void);   // false when there is nothing to measure with
 void su_tilt_off(void);
+// For title screens: something that leans and turns with the hand, on a spring. Start from { 0 } each time the screen opens.
+// It learns the grip by itself and tries again when that fails; without a sensor it stays at rest.
+typedef struct { bool begun; int wait, at[3], speed[3]; } su_sway;
+void su_sway_tick(su_sway *s, const su_input *in);
 
 // ---- the game ----------------------------------------------------------------------------------------------------
 typedef struct {
     const char *id;                       // a-z 0-9, at most 12: names the saves
     const char *title;
-    int idle_secs;                        // with no key for this long the screen goes off; 0 never
+    int idle_secs;                        // with no key for this long the screen goes off, until the player chooses; 0 never
     void (*start)(int scene);             // scene 0 is the game; others are for tests (--scene N)
     void (*tick)(const su_input *in);     // 60 times a second, whatever the frame rate
     void (*draw)(void);                   // 30 times a second
@@ -119,6 +123,8 @@ void su_draw(int obj, int paint, fx x, fx y, fx alt, su_ang heading, int frame, 
 typedef struct { fx x, y, alt; su_ang heading; int pitch, roll; } su_pose;      // alt is above the ground; angles as in su_ang
 void su_lie(int obj, su_pose *p);                        // sets pitch and roll to the slope under it
 void su_draw_pose(int obj, int paint, const su_pose *p, int frame, int look);
+// Adds the lean and the turn to a pose, whatever way it faces: the side of the screen that is lowered goes down.
+void su_sway_pose(const su_sway *s, su_pose *p);
 int su_frame(int obj);                                   // the frame of its animation now, at the speed it was drawn for
 void su_glow(fx x, fx y, int z, int radius, int strength);              // 0..240
 void su_beam(fx x, fx y, su_ang heading, int length, int strength);     // a headlight
@@ -145,7 +151,26 @@ int su_small_w(const char *s);
 void su_arrow(int x, int y, int size, su_ang heading, int colour);
 typedef struct { int at, count; } su_menu;
 int su_menu_tick(su_menu *m, const su_input *in);        // the entry OK was pressed on, or -1
-void su_menu_draw(const su_menu *m, int y, const char *const *entries);
+void su_menu_draw(const su_menu *m, int y, const char *const *entries);      // a row every 17, the one it is at in gold
+void su_title(int y, int colour, int shade, const char *s);                  // the game's name, 24 px and in the middle
+void su_window(int y, int h, const char *head);          // 104 wide; what is in it starts 26 below y
+void su_strip(int y, int colour, const char *s);         // one line on a dark strip
+void su_battery_draw(int x, int y);                      // 15 x 7; nothing when it is not known
+
+// ---- settings ----------------------------------------------------------------------------------------------------
+// What belongs to the player and not to the game: the engine keeps them, sets them before start(), and saves them when
+// the page is left. Games only open the page. A change counts at once.
+void su_volume(int percent);                             // 0..100; 70 at first
+int su_volume_now(void);
+void su_light(int percent);                              // the screen, 10..100; 80 at first
+int su_light_now(void);
+void su_idle(int secs);                                  // 0 never
+int su_idle_now(void);
+// The page: volume, brightness, when the screen goes off, up to two rows of the game's own, and back.
+typedef struct { const char *name; const char *const *values; int count; int *value; } su_choice;
+void su_settings_open(const su_choice *more, int n);     // `more` must stay where it is. NULL, 0 without any
+bool su_settings_tick(const su_input *in);               // true when the player leaves; everything is saved then
+void su_settings_draw(void);                             // over the world and su_dim
 
 // ---- walls -------------------------------------------------------------------------------------------------------
 typedef struct { bool hit; fx nx, ny; int thing; } su_bump;   // n points out of what was hit; thing is -1 for a cell
@@ -161,8 +186,6 @@ void su_hum(int wave, int hz, int volume);               // one steady sound, su
 // Up to three tracks of notes: "t120 o4 l8 v60 w1 c d+ e4. r > c < b". t tempo, o octave, l length, v volume,
 // w wave (0 square .. 4 noise), > < octave up and down, + # sharp, - flat, & ties to the next note. It loops.
 void su_music(const char *a, const char *b, const char *c);
-void su_volume(int percent);
-int su_volume_now(void);
 void su_render_audio(int16_t *out, int n);               // the ports call this, from one task
 
 // ---- saves -------------------------------------------------------------------------------------------------------

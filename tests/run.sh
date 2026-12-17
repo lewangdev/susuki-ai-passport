@@ -38,6 +38,9 @@ for g in $(ls games); do step "$g-same-twice" same_twice "$g"; for s in 1 2 3; d
 for s in 1 2; do step "night-post-scene-$s" build/night-post/play build/night-post/pack.bin --bench --scene "$s"; done
 step night-post-tilt build/night-post/play build/night-post/pack.bin --bench --scene 4 --motion
 step night-post-motion-keys build/night-post/play build/night-post/pack.bin --bench --scene 6 --motion
+step night-post-title-tilt build/night-post/play build/night-post/pack.bin --bench --scene 7 --motion
+step night-post-settings build/night-post/play build/night-post/pack.bin --bench --scene 8
+step night-post-settings-motion build/night-post/play build/night-post/pack.bin --bench --scene 8 --motion
 step night-post-no-sensor build/night-post/play build/night-post/pack.bin --bench --scene 4
 step night-post-sensor-fails build/night-post/play build/night-post/pack.bin --bench --scene 5 --motion
 wait

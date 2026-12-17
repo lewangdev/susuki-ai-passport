@@ -15,9 +15,16 @@ static void g_start(int s) { (void)s; su_level_open(0); }
 static void g_tick(const su_input *in) { ticked++; seen = *in; seen_down = in->down[SU_OK]; hits += in->hit[SU_OK]; clicks += in->click[SU_OK]; holds += in->hold[SU_OK]; }
 static void g_draw(void) { su_world(); }
 const su_game game = { .id = "test", .title = "Test", .idle_secs = 2, .start = g_start, .tick = g_tick, .draw = g_draw };
-static uint8_t store[1024]; static size_t stored;
-bool su_port_store(const char *n, const void *d, size_t s) { (void)n; memcpy(store, d, s); stored = s; return true; }
-size_t su_port_fetch(const char *n, void *d, size_t s) { (void)n; if (stored > s) return 0; memcpy(d, store, stored); return stored; }
+static uint8_t store[1024], set[1024]; static size_t stored, set_size; static int sets;      // the game's save, and the settings beside it
+bool su_port_store(const char *n, const void *d, size_t s) {
+    if (strcmp(n, "test")) { CHECK(!strcmp(n, "test.s")); memcpy(set, d, s); set_size = s; sets++; } else { memcpy(store, d, s); stored = s; }
+    return true;
+}
+size_t su_port_fetch(const char *n, void *d, size_t s) {
+    const bool game_s = !strcmp(n, "test"); const size_t have = game_s ? stored : set_size;
+    if (have > s) return 0;
+    memcpy(d, game_s ? store : set, have); return have;
+}
 
 static void numbers(void) {
     for (int a = 0; a < 65536; a += 37) {
@@ -108,6 +115,47 @@ static void tilts(void) {
     CHECK(su_tilt_center());
     for (int i = 0; i < 70; i++) { lean(2, i % 2 ? 20 : -20, 40); CHECK(seen.tilt != SU_TILT_READY); lean(2, i % 2 ? 5 : -5, 40); }
     CHECK(seen.tilt == SU_TILT_OFF);                                 // never held still
+}
+
+static void sway(void) {
+    su_sway s = { 0 }; su_pose p = { 0 };
+    su_boot(1, 0);
+    #define FOLLOW(n, x, y) for (int i = 0; i < (n); i++) { lean(1, x, y); su_sway_tick(&s, &seen); }
+    FOLLOW(60, 0, 40); CHECK(seen.tilt == SU_TILT_READY);            // it asks for the grip by itself
+    su_sway_pose(&s, &p); CHECK(!p.pitch && !p.roll && !p.heading);
+    FOLLOW(90, 18, 40);                                              // the right side lowered, and it faces north: its right side goes down
+    su_sway_pose(&s, &p); CHECK(p.roll > SU_DEG(9) && su_turn_to(0, p.heading) > SU_DEG(20));
+    su_sway at = s; at.at[2] = 0; p = (su_pose){ .heading = SU_DEG(180) }; su_sway_pose(&at, &p); CHECK(p.roll < -SU_DEG(9) && su_abs(p.pitch) < SU_DEG(2));
+    p = (su_pose){ .heading = SU_DEG(90) }; su_sway_pose(&at, &p); CHECK(p.pitch < -SU_DEG(9) && su_abs(p.roll) < SU_DEG(2));       // facing that way its nose does
+    int most = 0; FOLLOW(90, -90, 40); for (int k = 0; k < 2; k++) if (su_abs(s.at[k]) > most) most = su_abs(s.at[k]);
+    CHECK(most < SU_DEG(24) * 16);                                   // never over on its side
+    for (int i = 0; i < 120; i++) { still(1); su_sway_tick(&s, &seen); }       // the sensor went away: back to rest
+    p = (su_pose){ 0 }; su_sway_pose(&s, &p); CHECK(su_abs(p.roll) < SU_DEG(1) && su_abs(p.pitch) < SU_DEG(1));
+    FOLLOW(90, 0, 40); CHECK(seen.tilt == SU_TILT_READY);            // and is back: it tries again
+}
+
+static bool tap(su_key k, int ticks) {
+    bool left = false;
+    for (int i = 0; i < ticks + 1; i++) { bool raw[SU_KEYS] = { 0 }; raw[k] = i < ticks; su_step(raw); left |= su_settings_tick(&seen); su_clear(SU_BLACK); su_settings_draw(); }
+    return left;
+}
+static void settings(void) {
+    static const char *const names[] = { "一", "二", "三" };
+    int picked = 1; const su_choice more[] = { { "石", names, 3, &picked } };
+    set_size = 0; sets = 0; su_boot(1, 0);
+    CHECK(su_volume_now() == 70 && su_light_now() == 80 && su_idle_now() == 2);      // the game's own time, until the player chooses
+    su_settings_open(more, 1);
+    tap(SU_UP, 5); CHECK(tap(SU_OK, 5) && !sets);                    // "back" is above the first row. Nothing changed, nothing is written
+    su_settings_open(more, 1);
+    tap(SU_OK, 5); tap(SU_UP, 5); CHECK(su_volume_now() == 80);
+    tap(SU_UP, 90); CHECK(su_volume_now() == 100); tap(SU_DOWN, 200); CHECK(su_volume_now() == 0); tap(SU_UP, 5); tap(SU_OK, 5);
+    tap(SU_DOWN, 5); tap(SU_OK, 5); tap(SU_DOWN, 200); CHECK(su_light_now() == 10); tap(SU_UP, 5); tap(SU_OK, 5);      // never dark
+    tap(SU_DOWN, 5); tap(SU_OK, 5); tap(SU_UP, 5); CHECK(su_idle_now() == 60); for (int i = 0; i < 6; i++) tap(SU_UP, 5); CHECK(su_idle_now() == 0); tap(SU_DOWN, 5); CHECK(su_idle_now() == 300); tap(SU_OK, 5);
+    tap(SU_DOWN, 5); tap(SU_OK, 5); tap(SU_UP, 5); tap(SU_UP, 5); CHECK(picked == 0);      // round and round
+    CHECK(!sets && tap(SU_OK, 40) && sets == 1);                     // a long press leaves from anywhere, and saves once
+    su_boot(1, 0); CHECK(su_volume_now() == 10 && su_light_now() == 20 && su_idle_now() == 300);
+    set[set_size - 1] ^= 1; su_boot(1, 0); CHECK(su_volume_now() == 70 && su_light_now() == 80);      // a damaged save counts as none
+    set_size = 0; su_boot(1, 0); su_count.missing_letters = 0;
 }
 
 static void saves(void) {
@@ -231,7 +279,7 @@ int main(int argc, char **argv) {
     fclose(f);
     CHECK(!su_pack_open(d, n - 1)); d[4] ^= 1; CHECK(!su_pack_open(d, n)); d[4] ^= 1;
     if (!su_pack_open(d, n)) return 2;
-    numbers(); keys(); tilts(); saves(); walls(); pictures(); order(); ahead(); land(); sounds();
+    numbers(); keys(); tilts(); sway(); settings(); saves(); walls(); pictures(); order(); ahead(); land(); sounds();
     printf("%s  engine tests\n", bad ? "FAIL" : "PASS");
     free(d);
     return bad != 0;

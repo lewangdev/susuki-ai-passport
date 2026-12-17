@@ -26,7 +26,7 @@
 #include "su_internal.h"
 
 static const char *TAG = "susuki";
-enum { ROWS = 16, TICK_US = 1000000 / SU_TICK_HZ, BACKLIGHT = 80 };
+enum { ROWS = 16, TICK_US = 1000000 / SU_TICK_HZ };
 _Static_assert(SU_PX_W == BSP_LCD_W && SU_PX_H == BSP_LCD_H, "the picture must fill the screen");
 extern const uint8_t su_pack_data[], su_pack_end[];
 
@@ -168,7 +168,7 @@ static unsigned read_us(void) {
 // ---- the loop -------------------------------------------------------------------------------------------------------
 static esp_err_t play(void) {
     int64_t next = esp_timer_get_time(), since = next, busy = 0, most = 0, thinking = 0, drawing = 0;
-    unsigned pictures = 0, late = 0, over = 0; feel last = { 0 }; bool lit = false, first = true, ready = false;
+    unsigned pictures = 0, late = 0, over = 0; feel last = { 0 }; bool first = true, ready = false; int lit = 0;
     for (;;) {
         const int64_t woke = esp_timer_get_time();
         for (int i = 0; i < SU_FRAME_TICKS; i++) {
@@ -194,7 +194,8 @@ static esp_err_t play(void) {
         int64_t began = esp_timer_get_time(); thinking += began - woke;
         // The last picture goes out while the ground of the next one is drawn behind it, then the rest of the next.
         if (ready) { esp_err_t err = show(); if (err != ESP_OK) return err; pictures++; }
-        if (ready != lit) { bsp_display_backlight(ready ? BACKLIGHT : 0); lit = ready; }
+        const int light = ready ? su_light_now() : 0;
+        if (light != lit) { bsp_display_backlight((uint8_t)light); lit = light; }
         const int64_t sent = esp_timer_get_time();
         ready = su_render(); drawing += esp_timer_get_time() - sent;
         if (first && lit) { first = false; keys_start(); if (xTaskCreate(sensor_task, "sensors", 4096, NULL, tskIDLE_PRIORITY + 3, NULL) != pdPASS) ESP_LOGW(TAG, "No memory for sensors and sound"); next = esp_timer_get_time(); }

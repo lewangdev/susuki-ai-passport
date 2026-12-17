@@ -53,7 +53,8 @@ static void fill(void *ctx, AudioQueueRef q, AudioQueueBufferRef b) {
     [NSColor.blackColor setFill]; NSRectFill(r);
     if (!self.lit) return;
     static uint32_t argb[SU_PX_H][SU_PX_W];
-    for (int y = 0; y < SU_PX_H; y++) for (int x = 0; x < SU_PX_W; x++) { unsigned p = pixels[y][x]; argb[y][x] = (p >> 11) * 255 / 31 << 16 | (p >> 5 & 63) * 255 / 63 << 8 | (p & 31) * 255 / 31; }
+    const unsigned lamp = 60 + 195 * (unsigned)su_light_now() / 100;      // the brightness setting, as far as a window can show it
+    for (int y = 0; y < SU_PX_H; y++) for (int x = 0; x < SU_PX_W; x++) { unsigned p = pixels[y][x]; argb[y][x] = (p >> 11) * lamp / 31 << 16 | (p >> 5 & 63) * lamp / 63 << 8 | (p & 31) * lamp / 31; }
     CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     CGContextRef c = CGBitmapContextCreate(argb, SU_PX_W, SU_PX_H, 8, SU_PX_W * 4, cs, (CGBitmapInfo)kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little);
     CGImageRef im = CGBitmapContextCreateImage(c); CGContextRef g = NSGraphicsContext.currentContext.CGContext;
@@ -75,7 +76,7 @@ int host_window(int scene, uint32_t seed) {
         NSRect box = NSMakeRect(0, 0, SU_W * 4, SU_H * 4);
         NSWindow *w = [[NSWindow alloc] initWithContentRect:box styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable backing:NSBackingStoreBuffered defer:NO];
         w.title = @(game.title); PlayView *view = [[PlayView alloc] initWithFrame:box]; w.contentView = view; [w makeFirstResponder:view]; [w center];
-        su_boot(seed, scene); view.last = NSProcessInfo.processInfo.systemUptime;
+        su_set_battery(80); su_boot(seed, scene); view.last = NSProcessInfo.processInfo.systemUptime;
         AudioStreamBasicDescription f = { .mSampleRate = SU_RATE, .mFormatID = kAudioFormatLinearPCM, .mFormatFlags = kLinearPCMFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked, .mBytesPerPacket = 2, .mFramesPerPacket = 1, .mBytesPerFrame = 2, .mChannelsPerFrame = 1, .mBitsPerChannel = 16 };
         AudioQueueRef q = NULL;
         if (!AudioQueueNewOutput(&f, fill, NULL, NULL, NULL, 0, &q)) { for (int i = 0; i < 3; i++) { AudioQueueBufferRef b; if (!AudioQueueAllocateBuffer(q, 1024, &b)) fill(NULL, q, b); } AudioQueueStart(q, NULL); }

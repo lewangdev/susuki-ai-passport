@@ -88,3 +88,29 @@ void su_tilt_tick(su_input *in) {
     in->tilt_x = (int8_t)su_clamp((int16_t)(angle[0] - centre[0]) * 100 / FULL, -100, 100);
     in->tilt_y = (int8_t)su_clamp((int16_t)(angle[1] - centre[1]) * 100 / FULL, -100, 100);
 }
+
+// ---- something that follows the hand -----------------------------------------------------------------------------
+// A damped spring: it goes a little too far and comes back, which is what makes it feel like a thing and not a needle.
+// The angles are su_ang times 16, so that a slow spring does not stop short of where it is going.
+void su_sway_tick(su_sway *s, const su_input *in) {
+    enum { STIFF = 480, DAMP = 29, LEAN = 4005 * 16 /* 22 degrees */, TURN = 8192 * 16 /* 45 */ };
+    if (in->can_tilt && (!s->begun || (in->tilt == SU_TILT_OFF && --s->wait <= 0))) { s->begun = su_tilt_center(); s->wait = SU_TICK_HZ; }
+    int want[3] = { 0 };
+    if (in->tilt == SU_TILT_READY && s->begun) {
+        int v[2] = { in->tilt_x, in->tilt_y };
+        for (int k = 0; k < 2; k++) { v[k] -= su_clamp(v[k], -3, 3); want[k] = su_clamp(v[k] * FULL * 16 / 100, -LEAN, LEAN); }      // a hand is never quite still
+        want[2] = su_clamp(v[0] * TURN / 70, -TURN, TURN);
+    }
+    for (int k = 0; k < 3; k++) {
+        s->speed[k] += ((want[k] - s->at[k]) * STIFF - s->speed[k] * DAMP) / SU_TICK_HZ;
+        s->at[k] += s->speed[k] / SU_TICK_HZ;
+    }
+}
+
+// It stands as on a tray. The lean is across and along the screen, and is shared out between nose and side by the heading.
+void su_sway_pose(const su_sway *s, su_pose *p) {
+    p->heading = (su_ang)(p->heading + s->at[2] / 16);
+    const int x = s->at[0] / 16, y = s->at[1] / 16, across = su_sin14(p->heading), along = su_cos14(p->heading);
+    p->pitch -= (x * across + y * along) >> 14;
+    p->roll += (x * along - y * across) >> 14;
+}

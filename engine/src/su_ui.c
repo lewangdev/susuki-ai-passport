@@ -103,10 +103,63 @@ int su_menu_tick(su_menu *m, const su_input *in) {
     return in->click[SU_OK] ? m->at : -1;
 }
 
+// ---- the look all games share: dark rows, gold where you are, a window with a head --------------------------------
+void su_chevron(int x, int y, int way, int colour) {
+    for (int i = -2; i <= 2; i++) su_pixel(x + (way > 0 ? 2 - su_abs(i) : su_abs(i)), y + i, colour);
+}
+
+static void row(int x, int y, int w, int h, int colour) { su_rect(x + 1, y, w - 2, h, colour); su_rect(x, y + 1, w, h - 2, colour); }
+
 void su_menu_draw(const su_menu *m, int y, const char *const *entries) {
+    int w = 0;
+    for (int i = 0; i < m->count; i++) { const int n = su_text_w(entries[i]) + 28; if (n > w) w = n; }
+    const int x = (SU_W - w) / 2;
     for (int i = 0; i < m->count; i++, y += 17) {
-        int w = su_text_w(entries[i]) + 16, x = (SU_W - w) / 2;
-        if (i == m->at) { su_rect(x + 1, y - 2, w - 2, 16, SU_GOLD); su_rect(x, y - 1, w, 14, SU_GOLD); }
-        su_text(x + 8, y, i == m->at ? SU_INK : SU_WHITE, entries[i]);
+        const bool here = i == m->at;
+        row(x, y - 1, w, 16, SU_BLACK); row(x, y - 2, w, 15, here ? SU_GOLD : SU_SLATE);
+        if (!here) row(x + 1, y - 1, w - 2, 13, SU_INK);
+        if (here) { su_chevron(x + 5, y + 5, 1, SU_INK); su_chevron(x + w - 8, y + 5, -1, SU_INK); }
+        su_text((SU_W - su_text_w(entries[i])) / 2, y, here ? SU_INK : SU_WHITE, entries[i]);
     }
+}
+
+// The 12 px letters twice as big, with their corners smoothed (Scale2x): a diagonal becomes a line and not a staircase.
+static void big(int x, int y, int colour, const char *s) {
+    while (*s) {
+        const su_letter *l = letter(next_code(&s));
+        if (!l) { su_count.missing_letters++; x += 26; continue; }
+        for (int r = 0; r < 14; r++) for (int i = 0; i < 12; i++) {
+            const unsigned bit = 0x8000u >> i;
+            const bool here = l->row[r] & bit, up = r && l->row[r - 1] & bit, down = r < 13 && l->row[r + 1] & bit, left = i && l->row[r] & bit << 1, right = l->row[r] & bit >> 1;
+            if (!here && !up && !down) continue;
+            const bool soft = up != down && left != right;
+            for (int k = 0; k < 4; k++) if (soft && (k & 2 ? down : up) == (k & 1 ? right : left) ? (k & 2 ? down : up) : here) su_pixel(x + i * 2 + (k & 1), y + r * 2 + (k >> 1), colour);
+        }
+        x += l->advance * 2 + 2;
+    }
+}
+
+void su_title(int y, int colour, int shade, const char *s) {
+    int letters = 0; for (const char *c = s; *c; next_code(&c)) letters++;
+    const int x = (SU_W - su_text_w(s) * 2 - (letters - 1) * 2) / 2;
+    static const int8_t round[][2] = { { -1, 0 }, { 0, -1 }, { 2, 0 }, { 0, 3 }, { 2, 2 } };
+    for (int i = 0; i < 5; i++) big(x + round[i][0], y + round[i][1], SU_BLACK, s);
+    big(x + 1, y + 1, shade, s); big(x, y, colour, s);
+}
+
+void su_window(int y, int h, const char *head) {
+    enum { X = 8, W = SU_W - 2 * X };
+    row(X, y + 2, W, h, SU_BLACK); row(X, y, W, h, SU_SILVER); row(X + 1, y + 1, W - 2, h - 2, SU_INK);
+    su_text_mid(y + 6, SU_WHITE, head);
+    su_rect(X + 6, y + 21, W - 12, 1, SU_SLATE);
+    for (int i = 0; i < 2; i++) { const int x = i ? X + W - 13 : X + 12; su_rect(x - 2, y + 12, 5, 1, SU_LIME); su_rect(x, y + 10, 1, 5, SU_LIME); su_pixel(x, y + 12, SU_WHITE); }
+}
+
+void su_strip(int y, int colour, const char *s) { row(7, y - 1, SU_W - 14, 15, SU_INK); su_text_mid(y, colour, s); }
+
+void su_battery_draw(int x, int y) {
+    const int soc = su_battery();
+    if (soc < 0) return;
+    su_rect(x, y, 14, 7, SU_WHITE); su_rect(x + 14, y + 2, 1, 3, SU_WHITE); su_rect(x + 1, y + 1, 12, 5, SU_INK);
+    su_rect(x + 2, y + 2, su_clamp(soc, 0, 100) / 10 ? su_clamp(soc, 0, 100) / 10 : 1, 3, soc > 15 ? SU_LIME : SU_RED);
 }

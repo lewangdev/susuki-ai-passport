@@ -83,7 +83,37 @@ if (su_abs(in->tilt_x) > 6) hero.heading += SU_DEG(2.4) * in->tilt_x / 50;
 
 在电脑上试体感：窗口里按 T，用鼠标代替倾斜；或者给 `bench` 加 `--motion`。
 
-## 7. 让它检查自己
+## 7. 标题页和设置
+
+AI Passport 的几个陀螺仪游戏是同一种样子：大标题，主角站在中间跟着手晃，深色按钮里金色的是当前项，设置是一个窗口。引擎把这些都做好了：
+
+```c
+static su_menu menu = { .count = 2 };
+static su_sway hand;                                // 每次进入标题页时清零
+static bool in_settings;
+
+// tick 里
+if (in_settings) { if (su_settings_tick(in)) in_settings = false; }
+else {
+    su_sway_tick(&hand, in);                        // 自己学握姿，没学成会再试；没有传感器就不动
+    int pick = su_menu_tick(&menu, in);
+    if (pick == 1) { su_settings_open(NULL, 0); in_settings = true; }
+}
+
+// draw 里，su_world 之后
+su_pose p = { hero.x, hero.y, 0, SU_DEG(140), 0, 0 };
+su_sway_pose(&hand, &p);                            // 加上侧倾、俯仰和转身
+su_draw_pose(OBJ_HERO, 0, &p, 0, SU_PLAIN);
+if (in_settings) { su_dim(0, 0, SU_W, SU_H); su_settings_draw(); }
+else { su_title(11, SU_WHITE, SU_RED, "月亮花园"); su_menu_draw(&menu, 107, (const char *const[]){ "开始", "系统设置" }); }
+```
+
+- 设置页有音量、亮度、息屏时间和返回。上下选择，确定开始调整，再按确定结束，长按确定随时退出。
+- 改动立刻生效，离开时保存。这份设置和游戏存档分开放，游戏不用管，也不要自己去改音量。
+- 游戏自己的选项用 `su_choice` 加进去，最多两行，例如《夜班邮差》的“操作：体感 / 按键”。
+- `su_draw_pose` 要求物体在 `art.json` 里是 `"live": true`。
+
+## 8. 让它检查自己
 
 `autoplay` 替玩家操作，`done` 说明何时结束，`report` 写出必须成立的事：
 
@@ -97,7 +127,7 @@ su_check("every lantern can be reached", found == lanterns && lanterns > 0);
 for s in 1 2 3 4 5; do ./susuki bench moon-garden --seed $s | grep -E "PASS|FAIL"; done
 ```
 
-## 8. 放到设备上
+## 9. 放到设备上
 
 ```sh
 ./susuki firmware moon-garden

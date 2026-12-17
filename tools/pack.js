@@ -187,6 +187,7 @@ function lettersOf(dir) {
     }
   });
   read(dir);
+  read(path.join(ROOT, "engine/src"));       // the settings page
   return set;
 }
 function makeFont(want) {

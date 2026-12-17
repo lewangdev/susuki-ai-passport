@@ -6,19 +6,26 @@
 #include "host.h"
 
 const char *host_saves;
-static uint8_t kept[1024]; static size_t kept_size;
+static struct { char name[20]; uint8_t data[1024]; size_t size; } kept[2];      // the game's save and its settings
 static uint16_t screen[SU_PX_H][SU_PX_W];
 static uint8_t rgb[SU_PX_H][SU_PX_W][3];
 
 static void save_path(char *out, size_t n, const char *game) { snprintf(out, n, "%s/%s.sav", host_saves, game); }
 bool su_port_store(const char *game, const void *data, size_t size) {
-    if (!host_saves) { if (size > sizeof kept) return false; memcpy(kept, data, size); kept_size = size; return true; }
+    if (!host_saves) for (int i = 0; i < 2; i++) if (!kept[i].size || !strcmp(kept[i].name, game)) {
+        if (size > sizeof kept[i].data) return false;
+        snprintf(kept[i].name, sizeof kept[i].name, "%s", game); memcpy(kept[i].data, data, size); kept[i].size = size; return true;
+    }
+    if (!host_saves) return false;
     char path[512]; save_path(path, sizeof path, game);
     FILE *f = fopen(path, "wb"); if (!f) return false;
     bool ok = fwrite(data, 1, size, f) == size; return !fclose(f) && ok;
 }
 size_t su_port_fetch(const char *game, void *data, size_t size) {
-    if (!host_saves) { if (kept_size > size) return 0; memcpy(data, kept, kept_size); return kept_size; }
+    if (!host_saves) {
+        for (int i = 0; i < 2; i++) if (kept[i].size && !strcmp(kept[i].name, game) && kept[i].size <= size) { memcpy(data, kept[i].data, kept[i].size); return kept[i].size; }
+        return 0;
+    }
     char path[512]; save_path(path, sizeof path, game);
     FILE *f = fopen(path, "rb"); if (!f) return 0;
     size_t n = fread(data, 1, size, f); fclose(f); return n;
@@ -138,6 +145,7 @@ int main(int argc, char **argv) {
     if (keys && !(script = fopen(keys, "r"))) { perror(keys); return 1; }
     if (record && !(log = fopen(record, "w"))) { perror(record); return 1; }
 
+    su_set_battery(80);
     su_boot(seed, scene);
     su_filter filter = { -1, -1, 0 };
     uint32_t pictures = 0, hash = 2166136261u, bytes = 0, want_tick = 0, most_px = 0, at_px = 0; uint64_t all_px = 0; int script_key = -1, want_key = -1, logged = -1, owed = 0; bool waiting = false, shown = false;
