@@ -37,6 +37,7 @@ the sixty attacks of a fighting game (one button and good timing).
 - **Rivals and wanderers** follow marks in the level: `su_mark_find`, `su_toward`, `su_turn_to` with a limit for each tick.
 - **The way to a goal** past woods and water: count the cells from the goal once for each goal, then go downhill. Maple
   Lantern's `survey_walls`, `survey` and `valley_way` do it, for the arrow on the screen and for the stand-in alike.
+- **Running and shooting forward** (Rivet Coast): long levels are strips in a plan (`docs/art.md`). `foes.c` has shots, beams, marked falls and pick-ups, `boss.c` eight bosses from one list of acts, `pilot.c` a stand-in that dodges.
 - **Already drawn** for Maple Lantern and free to use: `folk` (three villagers), `chest`, `beacon`, `thorns`, `chief-*`.
 - **Cost.** Each live thing on the screen takes time, big ones more. Up to five cars or eight people at once. Ground is most of
   the 5 MB: 14 x 20 cells are plenty for a village.

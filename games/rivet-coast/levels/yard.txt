@@ -1,0 +1,74 @@
+// yard: the plan lists the strips from the south, where one starts, to the north. docs/art.md. A is the boss's place as well: the northernmost Z counts
+plan ABCABDCBDACA
+strip A
+,===,
+,===,
+A=Z=,
+,===c
+,===,
+,===D
+e===,
+,===,
+heights
+22222
+22222
+22222
+22222
+22222
+22222
+22222
+22222
+strip B
+,===,
+,===E
+,---,
+,~~~,
+C---,
+,===,
+,===b
+,===,
+heights
+22222
+22222
+22222
+20002
+22222
+22222
+22222
+22222
+strip C
+,===,
+D===,
+,~~=,
+,~~=,
+,===E
+,===,
+C===,
+,===,
+heights
+22222
+22222
+20022
+20022
+22222
+22222
+22222
+22222
+strip D
+,===,
+,===a
+,===,
+,=<<,
+,>>=,
+D===,
+,===,
+,===,
+heights
+22222
+22222
+22222
+22222
+22222
+22222
+22222
+22222

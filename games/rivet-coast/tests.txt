@@ -1,0 +1,18 @@
+# NAME, then options for ./susuki bench. ./susuki test runs every line, beside seeds 1 to 3 of the whole game.
+level-1 --scene 1 --seed 1
+level-2 --scene 2 --seed 2
+level-3 --scene 3 --seed 1
+level-4 --scene 4 --seed 1
+level-5 --scene 5 --seed 1
+level-6 --scene 6 --seed 1
+level-7 --scene 7 --seed 2
+level-8 --scene 8 --seed 2
+lost --scene 9
+settings --scene 10
+settings-motion --scene 10 --motion
+title-tilt --scene 11 --motion
+sensor-fails --scene 12 --motion
+pause --scene 13
+ending --scene 14
+tilt --scene 0 --motion
+motion-keys --scene 17 --motion

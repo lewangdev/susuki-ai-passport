@@ -1,0 +1,1908 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rivet Coast · Harbour machines · Sprite Stack Viewer</title>
+<style>
+/* Layout idea: a square pixel stage on the left, a narrow control rail on the right, the slice sheet as a strip underneath. */
+:root {
+  --bg: #e6e9e2;
+  --panel: #f4f6f1;
+  --ink: #1c2421;
+  --muted: #5a6660;
+  --line: #c9cfc6;
+  --accent: #1c6f8c;
+  --ground: #1a1f27;
+  --ground-line: #232a34;
+  --font-display: "Silkscreen", "Courier New", monospace;
+  --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #161b1e;
+    --panel: #1e2529;
+    --ink: #e4e9e5;
+    --muted: #93a09a;
+    --line: #323c41;
+    --accent: #62bcd9;
+    --ground: #151a21;
+    --ground-line: #1e252e;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #161b1e;
+  --panel: #1e2529;
+  --ink: #e4e9e5;
+  --muted: #93a09a;
+  --line: #323c41;
+  --accent: #62bcd9;
+  --ground: #151a21;
+  --ground-line: #1e252e;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.45;
+}
+.wrap {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 24px 16px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+header { display: flex; flex-direction: column; gap: 4px; }
+h1 {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 22px;
+  letter-spacing: 0.02em;
+  margin: 0;
+  text-wrap: balance;
+}
+header p { margin: 0; color: var(--muted); max-width: 65ch; }
+.bench {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 20px;
+  align-items: start;
+}
+@media (max-width: 760px) {
+  .bench { grid-template-columns: minmax(0, 1fr); }
+}
+.stage { position: sticky; top: 12px; aspect-ratio: 1; background: var(--ground); border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+  touch-action: none;
+  cursor: ew-resize;
+}
+.stage canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+.stage:focus-visible, button:focus-visible, input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.readout {
+  position: absolute;
+  left: 10px;
+  bottom: 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 3px 7px;
+  pointer-events: none;
+}
+.rail {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field .top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+label, .label { font-weight: 500; }
+output {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.hint { color: var(--muted); font-size: 13px; margin: 0; }
+input[type="range"] { width: 100%; accent-color: var(--accent); margin: 0; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+button {
+  font: inherit;
+  font-weight: 500;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.check { display: flex; gap: 8px; align-items: center; }
+.check input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
+.swatch {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+}
+.swatch[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sheet {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+h2 { font-size: 15px; font-weight: 600; margin: 0; }
+.sheet-scroll { overflow-x: auto; }
+.sheet-scroll canvas {
+  display: block;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  background: var(--ground);
+  border-radius: 3px;
+}
+.ticks {
+  display: grid;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted);
+  text-align: center;
+  margin-top: 4px;
+}
+.stage canvas { image-rendering: pixelated; }
+.rail { gap: 24px; }
+.swatch { width: 40px; height: 40px; }
+h1 { font-weight: bold; }
+.row button[aria-pressed="true"]:not(.swatch) { background: var(--accent); color: var(--panel); }
+#night { width: 18px; height: 18px; accent-color: var(--accent); }
+.sheet { min-width: 0; }
+@media (max-width:760px) { .stage { position:relative; top:auto; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Rivet Coast · Harbour machines</h1>
+    <p id="intro">Drag to turn a machine. Switch paints to inspect its equipment, or check the lamps at night.</p>
+  </header>
+
+  <div class="bench">
+    <div class="stage" id="stage" tabindex="0" role="img" aria-label="Sprite-stacked object. Drag or use the left and right arrow keys to turn it.">
+      <canvas id="view" width="64" height="64"></canvas>
+      <div class="readout" id="readout">covers 0 x 0 px</div>
+    </div>
+
+    <div class="rail">
+      <div class="field">
+        <span class="label">Object</span>
+        <div class="row" id="objects"></div>
+      </div>
+
+      <div class="field">
+        <div class="top"><label for="turn">Heading</label><output id="turnOut" for="turn">0°</output></div>
+        <input type="range" id="turn" min="0" max="359" step="1" value="0">
+        <div class="row">
+          <button type="button" id="spin" aria-pressed="false">Spin</button>
+          <button type="button" id="animate" aria-pressed="true">Animate</button>
+          <button type="button" id="reset">Reset</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <div class="top"><label for="night">Night view</label><input id="night" type="checkbox" autocomplete="off"></div>
+        <p class="hint">40° camera · Front at 180° · Use the arrow keys to turn.</p>
+      </div>
+      <div class="field">
+        <span class="label" id="paintLabel">Paint</span>
+        <div class="row" id="paints"></div>
+      </div>
+    </div>
+  </div>
+
+  <section class="sheet">
+    <h2>Slice sheet</h2>
+    <p class="hint" id="sheetHint"></p>
+    <div class="sheet-scroll">
+      <canvas id="sheet" width="360" height="43"></canvas>
+      <div class="ticks" id="ticks"></div>
+    </div>
+  </section>
+</div>
+
+<script>
+//CORE-START
+var W = 12, H = 12, COUNT = 9, VIEW = 64;
+var HEIGHT = null;   // optional per-pixel height buffer (slice index + 1), filled by drawSlice for lightStack
+var ZBASE = 0;       // added to the height drawSlice writes: the slice a moving part starts at
+
+function makeSheet(w, h, count) {
+  var data = new Uint8ClampedArray(w * count * h * 4);
+  function set(z, x, y, c) {
+    if (x < 0 || y < 0 || x >= w || y >= h || z < 0 || z >= count) return;
+    var i = (y * w * count + z * w + x) * 4;
+    data[i] = c[0]; data[i + 1] = c[1]; data[i + 2] = c[2]; data[i + 3] = 255;
+  }
+  function rect(z, x0, y0, x1, y1, c) {
+    for (var y = y0; y <= y1; y++) for (var x = x0; x <= x1; x++) set(z, x, y, c);
+  }
+  // rectangle with chamfered corners of size r
+  function rr(z, x0, y0, x1, y1, r, c) {
+    for (var y = y0; y <= y1; y++) for (var x = x0; x <= x1; x++) {
+      var cx = Math.min(x - x0, x1 - x), cy = Math.min(y - y0, y1 - y);
+      if (cx + cy < r) continue;
+      set(z, x, y, c);
+    }
+  }
+  return { data: data, width: w * count, height: h, set: set, rect: rect, rr: rr };
+}
+
+// ---- The game's two characters as animated sprite stacks. Everything is drawn in code. ----
+// A character is not placed pixel by pixel. As in tools/make-sprites.js (the flat sprites these replace), each one is a
+// small 3D figure of ellipsoids, capsules and a cone, with a pose per frame. Here the figure is cut into slices: every
+// pixel of every slice asks which shape its centre lies in. One animation is one object; one frame is one whole sheet.
+//
+// Figure space is [r, f, z]: r to the figure's right, f the way it faces, z up, in pixels and slices. The figure
+// stands on the slice pivot and faces the bottom edge of the slice (+y), so its right hand is on the left of a slice.
+//   z0-1    feet            z1-10   legs              z9-11   belt or sash
+//   z10-20  torso, arms held out from it, the sword at hand height
+//   z19-21  scarf or neck   z19-25  head              z23-28  straw hat (a disc shrinking to a point) or topknot
+var CW = 24, CH = 24, CN = 30;        // every character sheet: slice size and count
+var DEG = Math.PI / 180, TAU = Math.PI * 2, HIPZ = 10;
+
+function vAdd(a, b) { return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]; }
+function vSub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
+function vMul(a, s) { return [a[0] * s, a[1] * s, a[2] * s]; }
+function vDot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+function vLen(a) { return Math.sqrt(vDot(a, a)); }
+function vNorm(a) { var l = vLen(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function clampN(x, a, b) { return Math.max(a, Math.min(b, x)); }
+function vYaw(p, a) { var c = Math.cos(a), s = Math.sin(a); return [p[0] * c + p[1] * s, -p[0] * s + p[1] * c, p[2]]; }      // + turns towards the right hand
+function vPitch(p, a) { var c = Math.cos(a), s = Math.sin(a); return [p[0], p[1] * c + p[2] * s, -p[1] * s + p[2] * c]; }    // + tips forward
+// Blend two key poses: numbers and lists of numbers are mixed, anything else is taken from the nearer key.
+function lerpKey(a, b, t) {
+  var o = {}, k;
+  function one(k) {
+    var x = a[k] === undefined ? b[k] : a[k], y = b[k] === undefined ? a[k] : b[k];
+    o[k] = typeof x === "number" ? lerp(x, y, t) : Array.isArray(x) && Array.isArray(y) ? x.map(function (v, i) { return lerp(v, y[i], t); }) : t < 0.5 ? x : y;
+  }
+  for (k in a) one(k);
+  for (k in b) if (!(k in o)) one(k);
+  return o;
+}
+function keyAt(keys, t) { t = clampN(t, 0, keys.length - 1); var i = Math.min(Math.floor(t), keys.length - 2); return lerpKey(keys[i], keys[i + 1], t - i); }
+// The middle joint of a two-bone limb from a to b, bent towards pole.
+function limbJoint(a, b, l1, l2, pole) {
+  var ab = vSub(b, a), d = clampN(vLen(ab), 0.01, l1 + l2 - 0.01), n = vNorm(ab);
+  var along = (l1 * l1 - l2 * l2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, l1 * l1 - along * along));
+  var pp = vNorm(vSub(pole, vMul(n, vDot(pole, n))));
+  return vAdd(vAdd(a, vMul(n, along)), vMul(pp, h));
+}
+
+var REST = {
+  root: [0, 0, 0],            // moves the hips (and everything above); the feet stay where the pose puts them
+  lean: 0, twist: 0,          // upper body: tip forward, turn the shoulders (radians)
+  pitch: 0, shift: [0, 0, 0], // whole body about the ground point, then moved (falling over)
+  handR: [5, 1.5, 3], handL: [-5, 1.5, 3],     // from the hips, leaning with the body but not twisting
+  footR: [2.4, 0, 0], footL: [-2.4, 0, 0],     // on the ground, from the ground point
+  sword: [0.4, 0.7, -0.5],    // the way the blade points from the right hand (same space as the hands)
+  twoHands: 0,                // 1: the left hand holds the hilt below the right
+  head: 0,                    // nod (radians, + down)
+  kneeOut: 0,                 // 1: the knees fall outward instead of forward (lying down)
+  hatAt: null,                // [r, f, z, tilt]: the hat has come off and is here; with hatUnder the body lies on it
+  dropped: null,              // [r, f, z, dr, df, dz]: the sword has been let go and lies here
+  scarfTail: 0, tails: 0,     // length of the scarf's loose end and of the robe's trailing hem (the swordsman, moving fast)
+  maxZ: 0                     // only slices below this are kept (the body on the ground)
+};
+
+// Turns a pose into shapes in figure space: prims (solid, the first that holds a pixel colours it) and lines (sword, scabbard).
+function buildFigure(S, pose) {
+  var P = {}, k;
+  for (k in REST) P[k] = REST[k];
+  for (k in pose) P[k] = pose[k];
+  var prims = [], lines = [], dots = [];
+  function whole(p) { return vAdd(vPitch(p, P.pitch), P.shift); }
+  function wdir(v) { return vPitch(v, P.pitch); }
+  var hip = [P.root[0], P.root[1], HIPZ + P.root[2]];
+  function up(p) { return whole(vAdd(vPitch(vYaw(p, P.twist), P.lean), hip)); }      // rides the twisted, leaning upper body
+  function udir(v) { return wdir(vPitch(vYaw(v, P.twist), P.lean)); }
+  function ln(p) { return whole(vAdd(vPitch(p, P.lean), hip)); }                      // leans but does not twist (hands)
+  function ldir(v) { return wdir(vPitch(v, P.lean)); }
+  function axes(f) { return [f([1, 0, 0]), f([0, 1, 0]), f([0, 0, 1])]; }
+  function ell(c, ax, r, col) { prims.push({ t: 0, c: c, ax: ax, r: r, col: col, br: Math.max(r[0], r[1], r[2]) }); }
+  function cap(a, b, ra, rb, col) { prims.push({ t: 1, a: a, b: b, ra: ra, rb: rb, col: col, c: vMul(vAdd(a, b), 0.5), br: vLen(vSub(a, b)) / 2 + Math.max(ra, rb) }); }
+  function cone(base, ax, r, h) { prims.push({ t: 2, base: base, ax: ax, r: r, h: h, c: vAdd(base, vMul(ax[2], h / 2)), br: Math.sqrt(r * r + h * h / 4) + 1 }); }
+
+  function hdir(v) { return udir(vPitch(v, P.head)); }
+  var headC = up([0, 0.7, 12.3]);
+  function hp(v) { return vAdd(headC, hdir(v)); }
+  var sd = vNorm(P.sword);
+  var handR = ln(P.handR), handL = P.twoHands > 0.5 ? ln(vAdd(P.handR, vMul(sd, -1.6))) : ln(P.handL);
+  var side, n;
+
+  // arms and hands first: they are held out from the torso and must not be swallowed by it
+  for (n = 0; n < 2; n++) {
+    side = n ? -1 : 1;
+    var sh = up([side * (S.torsoW - 0.4), 0, 8.3]), hand = side > 0 ? handR : handL;
+    var reach = vSub(hand, sh), d = vLen(reach), h2 = d > 8.6 ? vAdd(sh, vMul(reach, 8.6 / d)) : hand;      // a hand never leaves its arm
+    var elbow = limbJoint(sh, h2, 4.4, 4.4, ldir([side * 0.6, -0.7, -1]));
+    ell(h2, axes(ldir), [1.35, 1.35, 1.35], "skin");
+    cap(sh, elbow, S.arm, S.arm, S.sleeve ? "sleeve" : "skin");
+    cap(elbow, h2, S.arm, S.cuff, S.sleeve ? "sleeve" : "skin");
+  }
+  // the straw hat: a wide cone, worn tipped a little forward, or lying where it fell
+  function hat() {
+    if (P.hatAt) { var a = P.hatAt[3]; cone([P.hatAt[0], P.hatAt[1], P.hatAt[2]], axes(function (v) { return vPitch(v, a); }), 7.2, P.hatUnder ? 3 : 5.5); }
+    else { var tdir = function (v) { return hdir(vPitch(v, 0.12)); }; cone(hp(tdir([0, 0, 0.8])), axes(tdir), 7.2, 5.5); }
+  }
+  if (S.hat && !P.hatUnder) hat();
+  if (S.scarf) {
+    ell(up([0, 0.3, 9.6]), axes(udir), [2.9, 2.6, 1.3], "scarf");
+    ell(up([-1.2, 2.5, 8.0]), axes(udir), [1.5, 1.2, 1.7], "scarf");                // the knot, on his chest below the brim
+    if (P.scarfTail) cap(up([0.6, -2.2, 9.6]), up([1.2, -2.2 - P.scarfTail, 9.9 + (P.scarfWave || 0)]), 1.0, 0.9, "scarf");   // the loose end streams behind
+    else cap(up([0.6, -2.4, 9.4]), up([1.0, -3.3, 5.6]), 1.0, 0.9, "scarf");                                               // or hangs down his back
+  }
+  // head
+  if (!S.hat) {
+    ell(hp([0, -0.2, 1.7]), axes(hdir), [3.4, 3.5, 0.8], "band");
+    ell(hp([0, -1.2, 4.3]), axes(hdir), [1.3, 1.5, 1.6], "hair");                 // topknot
+    for (n = 0; n < 2; n++) { side = n ? -0.7 : 0.7; cap(hp([side * 2, -3.4, 0.8]), hp([side * 3.2, -5.6, -1.6]), 0.9, 0.8, "band"); }   // headband tails
+  }
+  ell(hp([0, -1.5, 1.2]), axes(hdir), [3.3, 2.9, 3.0], "hair");
+  ell(headC, axes(hdir), [3.2, 3.2, 3.3], "skin");
+  dots.push({ p: hp([1.5, 3.1, 0.2]), back: hdir([0, -1, 0]) }, { p: hp([-1.5, 3.1, 0.2]), back: hdir([0, -1, 0]) });
+  // body
+  ell(up([0, 0, 0.9]), axes(udir), [S.torsoW * 0.93, S.torsoD * 1.08, 1.4], "belt");
+  ell(up([0, 0, 4.9]), axes(udir), [S.torsoW, S.torsoD, 5.7], "body");
+  if (P.tails) for (n = 0; n < 2; n++) { side = n ? -1 : 1; cap(up([side * 1.8, -1.5, 0.4]), up([side * 2.6, -1.5 - P.tails, 1.2 + side * (P.scarfWave || 0)]), 1.5, 1.1, "body"); }
+  // legs
+  for (n = 0; n < 2; n++) {
+    side = n ? -1 : 1;
+    var h = whole([hip[0] + side * S.hipW, hip[1], hip[2] - 0.5]);
+    var foot = side > 0 ? P.footR : P.footL, ankle = whole(vAdd(foot, [0, 0, 1.3]));
+    var knee = limbJoint(h, ankle, 5.2, 5.2, wdir([side * (0.25 + 2 * P.kneeOut), 1 - P.kneeOut, 0.15]));
+    ell(whole(vAdd(foot, [0, 0.9, 0.9])), axes(wdir), [1.3, 1.9, 1.0], "foot");
+    cap(h, knee, S.thigh, S.knee, "legs");
+    cap(knee, ankle, S.knee, S.shin, "legs");
+  }
+  if (S.hat && P.hatUnder) hat();
+
+  if (S.saya) lines.push({ a: up([-S.torsoW + 0.4, 2.0, 1.8]), b: up([-S.torsoW - 0.8, -6.0, -0.8]), segs: [[1, "saya"]], rad: 0.8 });
+  var L = S.blade + 1.2, segs = [[2.2 / L, "hilt"], [3.4 / L, "guard"], [1, "blade"]];
+  if (P.dropped) {
+    var a0 = P.dropped.slice(0, 3), dd = vNorm(P.dropped.slice(3));
+    lines.push({ a: a0, b: vAdd(a0, vMul(dd, L)), segs: segs, rad: S.thick, sword: true });
+  } else {
+    lines.push({ a: vAdd(handR, vMul(ldir(sd), -1.2)), b: vAdd(handR, vMul(ldir(sd), S.blade)), segs: segs, rad: S.thick, sword: true });
+  }
+  return { prims: prims, lines: lines, dots: dots, maxZ: P.maxZ || CN };
+}
+
+// Which colour a shape gives the point p, or null when p is outside it.
+function primAt(q, p) {
+  var v, x, y, z, h;
+  if (q.t === 0) {
+    v = vSub(p, q.c); x = vDot(v, q.ax[0]) / q.r[0]; y = vDot(v, q.ax[1]) / q.r[1]; z = vDot(v, q.ax[2]) / q.r[2];
+    return x * x + y * y + z * z <= 1 ? q.col : null;
+  }
+  if (q.t === 1) {
+    var pa = vSub(p, q.a), ba = vSub(q.b, q.a);
+    h = clampN(vDot(pa, ba) / (vDot(ba, ba) || 1), 0, 1);
+    return vLen(vSub(pa, vMul(ba, h))) <= lerp(q.ra, q.rb, h) ? q.col : null;
+  }
+  v = vSub(p, q.base); h = vDot(v, q.ax[2]);                 // the hat: dark rim, woven bands, a darker tip
+  if (h < 0 || h > q.h) return null;
+  x = vDot(v, q.ax[0]); y = vDot(v, q.ax[1]);
+  if (Math.sqrt(x * x + y * y) > (q.r - 0.8) * (1 - h / q.h) + 0.8) return null;
+  return h < 1 ? "hatRim" : h > q.h - 1.6 ? "hatTop" : Math.floor(h) % 2 ? "hat" : "hatMid";
+}
+
+// Cuts a figure into a sheet of CN slices. trail: earlier positions of the blade, drawn pale where nothing else is.
+function figureSheet(fig, pal, trail) {
+  var S = makeSheet(CW, CH, CN), N = CW * CH * CN, vox = new Array(N), x, y, z, n, i, p;
+  function at(x, y, z) { return (x < 0 || y < 0 || z < 0 || x >= CW || y >= CH || z >= fig.maxZ) ? null : vox[(z * CH + y) * CW + x]; }
+  for (z = 0; z < fig.maxZ; z++) for (y = 0; y < CH; y++) for (x = 0; x < CW; x++) {
+    p = [11.5 - x, y - 11.5, z + 0.5];
+    for (n = 0; n < fig.prims.length; n++) {
+      var q = fig.prims[n], dx = p[0] - q.c[0], dy = p[1] - q.c[1], dz = p[2] - q.c[2];
+      if (dx * dx + dy * dy + dz * dz > q.br * q.br) continue;
+      var c = primAt(q, p);
+      if (c) { vox[(z * CH + y) * CW + x] = c; break; }
+    }
+  }
+  // lone pixels flicker when the stack turns: drop any with nothing beside, above or below it
+  var drop = [];
+  for (z = 0; z < fig.maxZ; z++) for (y = 0; y < CH; y++) for (x = 0; x < CW; x++) {
+    if (at(x, y, z) && !at(x - 1, y, z) && !at(x + 1, y, z) && !at(x, y - 1, z) && !at(x, y + 1, z) && !at(x, y, z - 1) && !at(x, y, z + 1)) drop.push((z * CH + y) * CW + x);
+  }
+  drop.forEach(function (i) { vox[i] = null; });
+  // eyes: the skin pixel nearest each eye
+  fig.dots.forEach(function (d) {
+    for (var s = 0; s <= 2; s += 0.5) {
+      var e = vAdd(d.p, vMul(d.back, s)), ex = Math.floor(12 - e[0]), ey = Math.floor(e[1] + 12), ez = Math.floor(e[2]);
+      if (at(ex, ey, ez) !== "skin") continue;
+      vox[(ez * CH + ey) * CW + ex] = "eye";
+      break;
+    }
+  });
+  // thin things: every pixel near the line. Height counts for less than width, so a 1 px blade is still 2 slices thick.
+  function line(l, only) {
+    var a = l.a, b = l.b, r = l.rad + 0.7, ZS = 0.5;
+    var x0 = Math.floor(12 - Math.max(a[0], b[0]) - r), x1 = Math.ceil(12 - Math.min(a[0], b[0]) + r);
+    var y0 = Math.floor(Math.min(a[1], b[1]) + 12 - r), y1 = Math.ceil(Math.max(a[1], b[1]) + 12 + r);
+    var z0 = Math.floor(Math.min(a[2], b[2]) - 2 * r), z1 = Math.ceil(Math.max(a[2], b[2]) + 2 * r);
+    var ba = [b[0] - a[0], b[1] - a[1], (b[2] - a[2]) * ZS], bb = vDot(ba, ba) || 1;
+    for (var z = Math.max(0, z0); z <= Math.min(fig.maxZ - 1, z1); z++) for (var y = Math.max(0, y0); y <= Math.min(CH - 1, y1); y++) for (var x = Math.max(0, x0); x <= Math.min(CW - 1, x1); x++) {
+      var pa = [11.5 - x - a[0], y - 11.5 - a[1], (z + 0.5 - a[2]) * ZS], u = clampN(vDot(pa, ba) / bb, 0, 1);
+      var seg = null;
+      for (var s = 0; s < l.segs.length; s++) if (u <= l.segs[s][0] + 1e-6) { seg = l.segs[s][1]; break; }
+      if (vLen(vSub(pa, vMul(ba, u))) > l.rad + (seg === "guard" ? 0.55 : 0)) continue;
+      var i = (z * CH + y) * CW + x;
+      if (only && vox[i]) continue;
+      vox[i] = seg;
+    }
+  }
+  (trail || []).forEach(function (l) { line(l, true); });
+  fig.lines.forEach(function (l) { line(l, false); });
+  // shade by height: a little darker near the ground
+  for (z = 0; z < fig.maxZ; z++) for (y = 0; y < CH; y++) for (x = 0; x < CW; x++) {
+    var name = vox[(z * CH + y) * CW + x];
+    if (!name) continue;
+    var col = pal[name], f = name === "blade" || name === "trail" || name === "eye" ? 1 : 0.88 + 0.12 * z / (CN - 1);
+    S.set(z, x, y, [Math.round(col[0] * f), Math.round(col[1] * f), Math.round(col[2] * f)]);
+  }
+  return S;
+}
+
+// ---- the two people: sizes as in tools/make-sprites.js, the blade shorter so a swing stays inside a 24 px slice ----
+var SWORDSMAN = {
+  hat: true, scarf: true, saya: true, sleeve: true, blade: 8, thick: 0.62,
+  torsoW: 4.1, torsoD: 2.9, hipW: 2.0, thigh: 2.4, knee: 2.3, shin: 2.5, arm: 1.5, cuff: 1.9,
+  pal: {
+    hat: [232, 202, 124], hatRim: [150, 112, 60], hatMid: [204, 168, 96], hatTop: [176, 138, 74],
+    body: [62, 92, 162], sleeve: [74, 108, 184], belt: [224, 222, 208], scarf: [206, 54, 54],
+    legs: [52, 52, 74], foot: [150, 110, 76], skin: [238, 194, 154], hair: [40, 34, 40], eye: [30, 22, 30],
+    blade: [238, 242, 250], hilt: [52, 40, 52], guard: [214, 170, 70], saya: [130, 36, 44], trail: [176, 206, 240]
+  }
+};
+var BANDIT = {
+  hat: false, scarf: false, saya: false, sleeve: false, blade: 8, thick: 0.95,
+  torsoW: 5.2, torsoD: 3.5, hipW: 2.6, thigh: 2.5, knee: 2.1, shin: 1.8, arm: 1.75, cuff: 1.6,
+  pal: {
+    body: [132, 86, 52], belt: [196, 48, 44], legs: [98, 96, 78], foot: [60, 44, 40], skin: [214, 160, 116],
+    hair: [44, 38, 44], band: [206, 52, 46], eye: [30, 22, 30],
+    blade: [206, 208, 200], hilt: [70, 50, 40], guard: [150, 130, 90], trail: [226, 208, 176]
+  }
+};
+
+// One foot of a run cycle: on the ground going back, lifted coming forward.
+function stride(ph, side, reach, lift, wide) { return [side * wide, reach * Math.cos(ph), Math.max(0, -lift * Math.sin(ph))]; }
+// Sword direction from a swing angle (0 forward, + to the right) and how far the tip is raised.
+function swing(th, el) { return [Math.sin(th * DEG) * Math.cos(el * DEG), Math.cos(th * DEG) * Math.cos(el * DEG), Math.sin(el * DEG)]; }
+// Sword direction for an overhead cut: angle up from straight ahead, leaning to one side.
+function chop(ph, side) { return [side, Math.cos(ph * DEG), Math.sin(ph * DEG)]; }
+function withKeys(k, more) { var o = {}, n; for (n in k) o[n] = k[n]; for (n in more) o[n] = more[n]; return o; }
+
+// Knocked back and bent: `back` scales how far (the swordsman's hat leaves less room behind him).
+function hurtKeys(hr, sw, back) {
+  return [
+    { root: [0, -2.5 * back, -0.6], lean: -0.5 * back, twist: 0.35, head: -0.35, handR: [7.5, 0, 8], handL: [-7.5, -1, 7], sword: sw, footR: [2.6, -3.5, 0], footL: [-2.6, 1.5, 1.2] },
+    { root: [0, -2.2 * back, -1.6], lean: 0.25, twist: 0.2, head: 0.3, handR: [6.5, 1.5, 4.5], handL: [-6, 1, 4], sword: sw, footR: [2.6, -3.5, 0], footL: [-2.6, -0.5, 0] },
+    { root: [0, -0.8 * back, -0.8], lean: 0.08, twist: 0.05, head: 0.1, handR: hr, handL: [-5, 1.5, 3], sword: sw, footR: [2.6, -2, 0], footL: [-2.6, 0.5, 0] }
+  ];
+}
+// Falls on his back. The feet slide forward as he goes over, so the body ends lying across the pivot, head towards -y;
+// the legs fold a little, which is what lets a 28 px figure lie inside a 24 px slice. The sword is let go on frame 2.
+// fold: how far the hips sink towards the feet at the end.
+function dieKeys(fold, hat) {
+  var fall = -Math.PI / 2, K = [
+    { pitch: -0.15, shift: [0, 2, 0], lean: -0.2, head: -0.3, root: [0, -0.5, -0.6], handR: [7.5, 0, 8], handL: [-7.5, -1, 7.5], footR: [3, -2.5, 0], footL: [-3, 1.5, 1.5], sword: [0.5, 0.2, 0.8] },
+    { pitch: -0.5, shift: [0, 4.5, 0], lean: -0.15, head: -0.3, root: [0, -0.5, -1.6], handR: [8, 0.5, 9], handL: [-8, 0, 9], footR: [3, -1.5, 0], footL: [-3, 2.5, 2], sword: [0.6, 0.1, 0.8] },
+    { pitch: -0.95, shift: [0, 7.5, 0.3], lean: -0.05, head: -0.1, root: [0, 0, -0.6 * fold], handR: [8.2, 1, 9], handL: [-8.2, 1, 9.5], footR: [3, 0, 0.5], footL: [-3, 2, 2], kneeOut: 0.3, dropped: [5.5, 2, 6, 0.5, 0.4, 0.75] },
+    { pitch: -1.32, shift: [0, 9.5, 1.2], lean: 0, head: 0.1, root: [0, 0, -0.85 * fold], handR: [8.4, 1.5, 8.5], handL: [-8.4, 1.5, 9], footR: [3.2, 0.6, 0.6], footL: [-3.2, 1.6, 1.4], kneeOut: 0.6, dropped: [6, 2.5, 2.4, 0.4, 0.82, 0.33] },
+    { pitch: fall, shift: [0, 10.6, 3.6], lean: 0.1, head: 0.25, root: [0, 0, -fold], handR: [8.3, 0, 6.5], handL: [-8.3, 0, 8], footR: [3.4, 0.6, 0], footL: [-3.4, 1.2, 0], kneeOut: 1, dropped: [6.2, 1.8, 0.6, 0.3, 0.95, 0] },
+    { pitch: fall, shift: [0, 10.6, 2.6], lean: 0, head: 0.1, root: [0, 0, -fold], handR: [8.5, -0.6, 5.5], handL: [-8.5, -0.6, 9], footR: [3.8, 0, 0], footL: [-3.4, 0.4, 0], kneeOut: 1, dropped: [6.2, 1.8, 0.6, 0.3, 0.95, 0], maxZ: 6 }
+  ];
+  if (hat) {      // the hat is knocked off behind him and he lands on it
+    K[1].hatAt = [0.5, -3.5, 19, -0.5]; K[2].hatAt = [1, -3.9, 9, -0.25]; K[3].hatAt = [1, -3.9, 2, 0];
+    K[4].hatAt = [1, -3.9, 0, 0]; K[5].hatAt = [1, -3.9, 0, 0]; K[4].hatUnder = K[5].hatUnder = true;
+  }
+  return K;
+}
+
+// Each animation is { frames, fps, pose(t) } with t in frames, and optionally trail: the frames whose blade leaves a streak.
+var ANIMS = {
+  swordsman: (function () {
+    var slashKeys = [   // th: swing angle, el: tip raised (degrees); both hands on the hilt. Winds up to his right, cuts across the front on frame 3.
+      { th: 55, el: 15, twist: 0.3, lean: 0.0, root: [0, -0.5, -0.5], footL: [-2.4, 1.5, 0], footR: [2.6, -1.5, 0], hz: 6.0, rad: 3.6 },
+      { th: 112, el: 26, twist: 0.75, lean: -0.06, root: [0.2, -1.0, -1.0], footL: [-2.4, 1.5, 0], footR: [2.8, -2.2, 0], hz: 7.2, rad: 3.4 },
+      { th: 136, el: 34, twist: 0.95, lean: -0.08, root: [0.2, -1.2, -1.4], footL: [-2.4, 1.5, 0], footR: [2.8, -2.2, 0], hz: 7.8, rad: 3.2 },
+      { th: 12, el: 2, twist: 0.0, lean: 0.12, root: [0, -0.8, -2.0], footL: [-2.2, 5.0, 0], footR: [2.8, -2.6, 0], hz: 6.5, rad: 3.6 },
+      { th: -98, el: -12, twist: -0.8, lean: 0.16, root: [0.5, 0.2, -2.4], footL: [-2.2, 5.5, 0], footR: [2.8, -2.6, 0], hz: 5.0, rad: 3.6 },
+      { th: -128, el: -18, twist: -0.95, lean: 0.14, root: [0.4, 0.2, -2.2], footL: [-2.2, 5.5, 0], footR: [2.8, -2.6, 0], hz: 4.5, rad: 3.4 },
+      { th: -75, el: -22, twist: -0.5, lean: 0.1, root: [0.3, 0, -1.2], footL: [-2.3, 4.0, 0], footR: [2.7, -2.0, 0], hz: 4.0, rad: 3.4 },
+      { th: 10, el: -24, twist: -0.1, lean: 0.04, root: [0, -0.2, -0.4], footL: [-2.4, 2.2, 0], footR: [2.6, -1.4, 0], hz: 3.4, rad: 3.6 }
+    ];
+    return {
+      idle: { frames: 4, fps: 6, pose: function (t) { var b = -0.75 + 0.75 * Math.cos(t / 4 * TAU);      // breathes: sinks and rises a slice
+        return { root: [0, 0, b], twist: 0.18, handR: [5.3, 1.2, 2.6 - b * 0.4], handL: [-4.6, 2.2, 2.4], sword: [0.5, 0.62, -0.6], footR: [2.6, -1.3, 0], footL: [-2.4, 1.4, 0] }; } },
+      run: { frames: 8, fps: 12, pose: function (t) { var ph = t / 8 * TAU;
+        return { root: [0, -0.5, -1.6 + 1.6 * Math.abs(Math.sin(ph))], lean: 0.22, twist: 0.2 * Math.cos(ph), head: -0.1,
+          footR: stride(ph, 1, 5.2, 3.6, 2.2), footL: stride(ph + Math.PI, -1, 5.2, 3.6, 2.2), scarfTail: 3, scarfWave: 0.8 * Math.sin(ph * 2),
+          handR: [5.6, -2.2 + 0.8 * Math.cos(ph), 2.6], sword: [0.32, -0.9, -0.16 + 0.08 * Math.sin(ph)], handL: [-5.2, 3.6 * Math.cos(ph), 3.2] }; } },
+      slash: { frames: 8, fps: 18, trail: [3, 4], pose: function (t) { var k = keyAt(slashKeys, t), d = swing(k.th, k.el);
+        return withKeys(k, { handR: [k.rad * Math.sin(k.th * 0.8 * DEG), k.rad * Math.cos(k.th * 0.8 * DEG), k.hz], sword: d, twoHands: 1, head: 0.05 }); } },
+      dash: { frames: 4, fps: 14, pose: function (t) { var ph = t / 4 * TAU;                               // low and far forward, robe and scarf streaming
+        return { root: [0, 0, -3.4 + 0.6 * Math.abs(Math.sin(ph))], lean: 0.5, head: -0.5, twist: 0.12 * Math.cos(ph), shift: [0, -2.5, 0],
+          footR: stride(ph, 1, 5.0, 2.6, 2.2), footL: stride(ph + Math.PI, -1, 5.0, 2.6, 2.2), scarfTail: 5, tails: 5, scarfWave: 0.9 * Math.sin(ph),
+          handR: [5.4, -2.0, 2.4], sword: [0.45, -0.8, -0.62], handL: [-5.0, -3.0 + 0.6 * Math.sin(ph), 4.6] }; } },
+      hurt: { frames: 3, fps: 10, pose: function (t) { return keyAt(hurtKeys([5.3, 1.2, 2.8], [0.6, 0.3, 0.6], 0.5), t); } },
+      die: { frames: 6, fps: 10, pose: function (t) { return keyAt(dieKeys(4.5, true), t); } }
+    };
+  })(),
+  bandit: (function () {
+    var slashKeys = [   // an overhead cut from his right shoulder down to his left: raised and held for frames 1-3, down on frame 4
+      { ph: 75, side: 0.3, hand: [2.0, 3.0, 8.0], lean: 0.0, root: [0, 0, 0], footL: [-3.2, 1.0, 0], footR: [3.2, -1.0, 0] },
+      { ph: 108, side: 0.45, hand: [2.2, 2.2, 10.6], lean: -0.1, root: [0, -0.6, 0], footL: [-3.2, 1.0, 0], footR: [3.2, -1.6, 0] },
+      { ph: 120, side: 0.5, hand: [2.3, 1.4, 11.2], lean: -0.16, root: [0, -1.0, 0.3], footL: [-3.2, 1.0, 0], footR: [3.2, -2.0, 0] },
+      { ph: 126, side: 0.5, hand: [2.3, 1.0, 11.4], lean: -0.2, root: [0, -1.2, 0.4], footL: [-3.2, 1.6, 0.8], footR: [3.2, -2.0, 0] },
+      { ph: 6, side: 0.0, hand: [0.6, 2.4, 6.6], lean: 0.2, root: [0, -1.0, -1.4], footL: [-3.0, 4.5, 0], footR: [3.2, -2.4, 0] },
+      { ph: -42, side: -0.4, hand: [-0.6, 3.6, 3.6], lean: 0.36, root: [0, -0.6, -2.2], footL: [-3.0, 5.0, 0], footR: [3.2, -2.4, 0] },
+      { ph: -34, side: -0.4, hand: [-0.4, 3.6, 3.6], lean: 0.28, root: [0, -0.4, -1.6], footL: [-3.0, 4.4, 0], footR: [3.2, -2.0, 0] },
+      { ph: 30, side: 0.1, hand: [1.8, 3.2, 6.0], lean: 0.1, root: [0, 0, -0.4], footL: [-3.1, 2.6, 0], footR: [3.2, -1.2, 0] }
+    ];
+    return {
+      idle: { frames: 4, fps: 5, pose: function (t) { var b = -0.75 + 0.75 * Math.cos(t / 4 * TAU);      // the blade rests on his shoulder
+        return { root: [0, 0, b - 0.4], lean: 0.08, twist: -0.12, handR: [4.6, 2.8, 6.4], sword: [0.1, -0.62, 0.78], handL: [-6.2, 0.6, 1.6 - b * 0.5], footR: [3.4, -0.8, 0], footL: [-3.4, 0.8, 0] }; } },
+      run: { frames: 8, fps: 11, pose: function (t) { var ph = t / 8 * TAU;                                 // charges with the blade up
+        return { root: [0, 0.4, -1.9 + 1.6 * Math.abs(Math.sin(ph))], lean: 0.22, twist: 0.22 * Math.cos(ph),
+          footR: stride(ph, 1, 5.0, 3.8, 3.0), footL: stride(ph + Math.PI, -1, 5.0, 3.8, 3.0),
+          handR: [5.0, 2.6, 6.6 + 0.7 * Math.sin(ph * 2)], sword: [0.12, 0.2 + 0.12 * Math.cos(ph), 0.95], handL: [-6.0, 3.8 * Math.cos(ph), 3.0] }; } },
+      slash: { frames: 8, fps: 16, trail: [4, 5], pose: function (t) { var k = keyAt(slashKeys, t);
+        return withKeys(k, { handR: k.hand, sword: chop(k.ph, k.side), twoHands: 1, head: k.lean > 0.15 ? 0.15 : -0.1 }); } },
+      hurt: { frames: 3, fps: 10, pose: function (t) { return keyAt(hurtKeys([4.6, 2.8, 6.4], [0.5, -0.2, 0.85], 0.7), t); } },
+      die: { frames: 6, fps: 10, pose: function (t) { return keyAt(dieKeys(6, false), t); } }
+    };
+  })()
+};
+
+// The palette of a character with a paint's colours put in.
+function charPalette(S, paint) {
+  var pal = {}, k;
+  for (k in S.pal) pal[k] = S.pal[k];
+  if (paint.robe) { pal.body = paint.robe; pal.sleeve = [Math.min(255, paint.robe[0] * 1.18), Math.min(255, paint.robe[1] * 1.18), Math.min(255, paint.robe[2] * 1.14)]; }
+  if (paint.scarf) pal.scarf = paint.scarf;
+  if (paint.vest) pal.body = paint.vest;
+  if (paint.sash) { pal.belt = paint.sash; pal.band = [Math.min(255, paint.sash[0] * 1.05), paint.sash[1], paint.sash[2]]; }
+  return pal;
+}
+
+// A build function for one animation of one character: every frame is a whole sheet of the same size.
+// loop is the animation's length; one that plays once (slash, hurt, die) is held on its last frame by the game.
+function charAnim(who, name) {
+  return function (paint) {
+    var S = who === "swordsman" ? SWORDSMAN : BANDIT, A = ANIMS[who][name], pal = charPalette(S, paint), frames = [];
+    for (var f = 0; f < A.frames; f++) {
+      var trail = [];
+      if ((A.trail || []).indexOf(f) >= 0) for (var s = 3; s < 12; s++) {       // the blade's path since a quarter of the way from the frame before
+        var sw = buildFigure(S, A.pose(f - 1 + s / 12)).lines.filter(function (l) { return l.sword; })[0];
+        trail.push({ a: vAdd(sw.a, vMul(vSub(sw.b, sw.a), 0.5)), b: sw.b, segs: [[1, "trail"]], rad: 0.6 });
+      }
+      frames.push(figureSheet(buildFigure(S, A.pose(f)), pal, trail));
+    }
+    var sheet = frames[0];
+    sheet.frames = frames; sheet.fps = A.fps; sheet.loop = A.frames / A.fps;
+    return sheet;
+  };
+}
+
+// One entry of OBJECTS. Paint 0 is the look the game uses.
+var SWORDSMAN_PAINTS = [
+  { name: "Blue robe, red scarf", robe: [62, 92, 162], scarf: [206, 54, 54] },
+  { name: "Pine robe, gold scarf", robe: [50, 108, 92], scarf: [224, 172, 62] }
+];
+var BANDIT_PAINTS = [
+  { name: "Brown vest, red sash", vest: [132, 86, 52], sash: [196, 48, 44] },
+  { name: "Slate vest, ochre sash", vest: [92, 96, 110], sash: [208, 152, 56] }
+];
+function character(who, anim, name, note) {
+  return {
+    id: who + "-" + anim, name: name, w: 24, h: 24, count: 30, view: 96, pos: [48, 74],
+    maxSpacing: 1.5, shadowSlice: 1, sheetScale: 3, lightScale: 1, build: charAnim(who, anim),
+    paintLabel: who === "swordsman" ? "Robe and scarf" : "Vest and sash",
+    note: note + " He faces the bottom edge of each slice; the strip shows frame 1.",
+    paints: who === "swordsman" ? SWORDSMAN_PAINTS : BANDIT_PAINTS
+  };
+}
+
+// Records how far each slice's pixels reach from the slice centre, so drawSlice can skip the empty space around them.
+function measureSheet(sheet, w, h, count) {
+  var hw = Math.floor(w / 2), hh = Math.floor(h / 2), rad = new Uint16Array(count);
+  for (var z = 0; z < count; z++) {
+    var m = 0;
+    for (var y = 0; y < h; y++) for (var x = 0; x < w; x++) {
+      if (!sheet.data[(y * sheet.width + z * w + x) * 4 + 3]) continue;
+      var dx = Math.max(Math.abs(x - hw), Math.abs(x + 1 - hw)), dy = Math.max(Math.abs(y - hh), Math.abs(y + 1 - hh));
+      if (dx * dx + dy * dy > m) m = dx * dx + dy * dy;
+    }
+    rad[z] = m ? Math.ceil(Math.sqrt(m)) + 1 : 0;
+  }
+  sheet.rad = rad;
+  return sheet;
+}
+
+// Draws one slice into buf (VIEW x VIEW RGBA) with nearest neighbor sampling.
+// transform = translate(pos) * translate(0, -lift) * scale(1, squash) * rotate(turn)
+function drawSlice(buf, sheet, z, px, py, turn, squash, lift, flat) {
+  var cos = Math.cos(turn), sin = Math.sin(turn);
+  var hw = Math.floor(W / 2), hh = Math.floor(H / 2);
+  var R = sheet.rad ? sheet.rad[z] : Math.ceil(Math.sqrt(W * W + H * H) / 2) + 1;
+  var cy = py - lift, data = sheet.data, sw = sheet.width;   // locals: the loop must not look these up per pixel
+  var y0 = Math.max(0, Math.floor(cy - R * squash)), y1 = Math.min(VIEW - 1, Math.ceil(cy + R * squash));
+  var x0 = Math.max(0, Math.floor(px - R)), x1 = Math.min(VIEW - 1, Math.ceil(px + R));
+  for (var y = y0; y <= y1; y++) {
+    var ey = (y + 0.5 - cy) / squash;
+    for (var x = x0; x <= x1; x++) {
+      var ex = x + 0.5 - px;
+      var sx = Math.floor(ex * cos + ey * sin + hw);
+      var sy = Math.floor(-ex * sin + ey * cos + hh);
+      if (sx < 0 || sy < 0 || sx >= W || sy >= H) continue;
+      var si = (sy * sw + z * W + sx) * 4;
+      if (data[si + 3] === 0) continue;
+      var di = (y * VIEW + x) * 4;
+      if (flat) {
+        if (buf[di + 3] === 0) { buf[di] = flat[0]; buf[di + 1] = flat[1]; buf[di + 2] = flat[2]; buf[di + 3] = flat[3]; }
+      } else {
+        buf[di] = data[si]; buf[di + 1] = data[si + 1]; buf[di + 2] = data[si + 2]; buf[di + 3] = 255;
+        if (HEIGHT) HEIGHT[y * VIEW + x] = z + 1 + ZBASE;
+      }
+    }
+  }
+}
+
+// Animation. The sheet a build function returns may carry any of these:
+//   frames, fps   [sheet, sheet1, ...] with the sheet itself first: whole redrawn sheets shown in turn (legs, wings)
+//   parts         [{ sheet, w, h, count, at: [x, y], z, turn(t), move(t), lift(t) }]: smaller stacks that ride on this one.
+//                 at is where the part's centre sits in this sheet's slice coordinates, z the slice it starts at.
+//                 turn is radians relative to the body, move is [dx, dy] in slice px, lift is whole slices.
+//   blink         [{ c, off, period, on, phase }]: lamp colour c shows as colour off outside its on-time
+//   bob(t)        px the whole object rises; the ground shadow stays put
+//   loop          seconds after which everything repeats
+// t is seconds. With none of these set, drawStack draws exactly what it drew before.
+function frameOf(s, t) { return s.frames ? s.frames[Math.floor(t * (s.fps || 8) + 1e-6) % s.frames.length] : s; }
+function isAnimated(s) { return !!(s.frames || s.parts || s.blink || s.bob); }
+
+// Call once per built sheet: measures every frame and part, and gathers the parts' lamp colours.
+function prepareSheet(sheet, w, h, count) {
+  var em = (sheet.emissive || []).slice();
+  (sheet.frames || [sheet]).forEach(function (f) { measureSheet(f, w, h, count); });
+  (sheet.parts || []).forEach(function (p) {
+    (p.sheet.frames || [p.sheet]).forEach(function (f) { measureSheet(f, p.w, p.h, p.count); });
+    em = em.concat(p.sheet.emissive || []);
+  });
+  sheet.emissive = em; sheet.emSet = null;
+  return sheet;
+}
+
+// Slices are drawn bottom to top across the body and its parts together, so a part is covered by whatever is above it.
+function drawStack(buf, sheet, px, py, turn, squash, spacing, t) {
+  t = t || 0;
+  var body = frameOf(sheet, t), parts = sheet.parts || [], live = [], top = COUNT, n, z;
+  var cos = Math.cos(turn), sin = Math.sin(turn), bw = W, bh = H, hw = Math.floor(W / 2), hh = Math.floor(H / 2);
+  if (sheet.bob) py -= Math.round(sheet.bob(t));
+  for (n = 0; n < parts.length; n++) {
+    var p = parts[n], m = p.move ? p.move(t) : [0, 0];
+    var dx = p.at[0] + m[0] + 0.5 - hw, dy = p.at[1] + m[1] + 0.5 - hh;
+    var L = { p: p, sheet: frameOf(p.sheet, t), x: px + dx * cos - dy * sin, y: py + (dx * sin + dy * cos) * squash,
+              turn: turn + (p.turn ? p.turn(t) : 0), z: p.z + (p.lift ? Math.round(p.lift(t)) : 0) };
+    live.push(L);
+    top = Math.max(top, L.z + p.count);
+  }
+  for (z = 0; z < top; z++) {
+    var lift = Math.round(z * spacing);
+    if (z < COUNT) drawSlice(buf, body, z, px, py, turn, squash, lift, null);
+    for (n = 0; n < live.length; n++) {
+      var q = live[n], zi = z - q.z;
+      if (zi < 0 || zi >= q.p.count) continue;
+      W = q.p.w; H = q.p.h; ZBASE = q.z;
+      drawSlice(buf, q.sheet, zi, q.x, q.y, q.turn, squash, lift, null);
+      W = bw; H = bh; ZBASE = 0;
+    }
+  }
+}
+
+// Switches blinking lamps off for this frame. Run it after drawStack and before lightStack, so an unlit lamp casts no halo.
+function blinkStack(buf, sheet, t) {
+  var list = sheet.blink || [], map = null, n;
+  for (n = 0; n < list.length; n++) {
+    var b = list[n], ph = ((t / b.period + (b.phase || 0)) % 1 + 1) % 1;
+    if (ph < (b.on === undefined ? 0.5 : b.on)) continue;
+    var c = new Uint8ClampedArray(3); c[0] = b.c[0]; c[1] = b.c[1]; c[2] = b.c[2];   // round the way the sheet does
+    (map = map || {})[c[0] << 16 | c[1] << 8 | c[2]] = b.off;
+  }
+  if (!map) return;
+  for (var i = 0; i < buf.length; i += 4) {
+    if (buf[i + 3] !== 255) continue;
+    var o = map[buf[i] << 16 | buf[i + 1] << 8 | buf[i + 2]];
+    if (o) { buf[i] = o[0]; buf[i + 1] = o[1]; buf[i + 2] = o[2]; }
+  }
+}
+
+function bounds(buf) {
+  var minX = VIEW, minY = VIEW, maxX = -1, maxY = -1;
+  for (var y = 0; y < VIEW; y++) for (var x = 0; x < VIEW; x++) {
+    if (buf[(y * VIEW + x) * 4 + 3] === 255) {
+      if (x < minX) minX = x; if (x > maxX) maxX = x;
+      if (y < minY) minY = y; if (y > maxY) maxY = y;
+    }
+  }
+  return maxX < 0 ? { w: 0, h: 0 } : { w: maxX - minX + 1, h: maxY - minY + 1 };
+}
+
+function outlineStack(buf, c) {
+  var mark = [];
+  for (var y = 0; y < VIEW; y++) for (var x = 0; x < VIEW; x++) {
+    var i = (y * VIEW + x) * 4;
+    if (buf[i + 3] === 255) continue;
+    if ((x > 0 && buf[i - 4 + 3] === 255) || (x < VIEW - 1 && buf[i + 4 + 3] === 255) ||
+        (y > 0 && buf[i - VIEW * 4 + 3] === 255) || (y < VIEW - 1 && buf[i + VIEW * 4 + 3] === 255)) mark.push(i);
+  }
+  for (var k = 0; k < mark.length; k++) {
+    var j = mark[k];
+    buf[j] = c[0]; buf[j + 1] = c[1]; buf[j + 2] = c[2]; buf[j + 3] = 254;
+  }
+}
+// Lighting pass, run on the finished frame. height holds slice index + 1 for every drawn pixel, 0 where empty.
+// The light comes from compass angle lightDeg in screen space (0 = top of the screen, 90 = right).
+// Tops stay at full brightness. Walls get brighter when the light is in front and darker when it is behind.
+// A pixel with something taller between it and the light is shaded; an edge that drops off toward the light is lit.
+// Colours listed in sheet.emissive stay full bright and spill a soft halo onto the hull and the ground.
+// k scales the sampling distances and the halo for higher resolution sheets (1 for small objects, 2 for the gunship).
+function lightStack(buf, height, sheet, lightDeg, k) {
+  k = k || 1;
+  var a = lightDeg * Math.PI / 180, lx = Math.sin(a), ly = -Math.cos(a);
+  var sx = lx > 0.2 ? 1 : lx < -0.2 ? -1 : 0, wx = Math.abs(lx);
+  var em = sheet.emSet;
+  if (!em) {
+    em = sheet.emSet = {};
+    (sheet.emissive || []).forEach(function (c) {
+      var t = new Uint8ClampedArray(3); t[0] = c[0]; t[1] = c[1]; t[2] = c[2];
+      em[t[0] << 16 | t[1] << 8 | t[2]] = 1;
+    });
+  }
+  function hAt(x, y) { return (x < 0 || y < 0 || x >= VIEW || y >= VIEW) ? 0 : height[y * VIEW + x]; }
+  var acc = new Float32Array(VIEW * VIEW * 3), lamps = [];
+  var x, y, p, i;
+  for (y = 0; y < VIEW; y++) for (x = 0; x < VIEW; x++) {
+    p = y * VIEW + x; i = p * 4;
+    if (buf[i + 3] !== 255) continue;
+    if (em[buf[i] << 16 | buf[i + 1] << 8 | buf[i + 2]]) { lamps.push(p); continue; }
+    var h = height[p], f = 1;
+    if (hAt(x, y - 1) > h) f = 0.82 + 0.3 * ly;                        // wall: lit from the front, dim from behind
+    if (sx !== 0) {
+      var toward = hAt(x + sx * 2 * k, y), away = hAt(x - sx * 2 * k, y);
+      if (toward >= h + 2 * k) f *= 1 - 0.38 * wx;                     // in the shade of something taller
+      else if (toward < h - k) f *= 1 + 0.28 * wx;                     // edge facing the light
+      if (away < h - k && toward >= h - k) f *= 1 - 0.16 * wx;         // edge facing away
+    }
+    if (ly < -0.2 && hAt(x, y - 3 * k) > h + 4 * k) f *= 1 + 0.3 * ly; // cast shadow from a taller part behind
+    if (ly > 0.2 && hAt(x, y + 3 * k) > h + k) f *= 1 - 0.3 * ly;      // or from one in front
+    f *= 0.92;
+    buf[i] = buf[i] * f * 0.95; buf[i + 1] = buf[i + 1] * f; buf[i + 2] = Math.min(255, buf[i + 2] * f * 1.06);
+  }
+  // halo: each lamp pixel adds a little of its colour to everything within about 4 px
+  var R = 4 * k, RR = R + 0.3, gain = 0.085 / (k * k);
+  for (var n = 0; n < lamps.length; n++) {
+    p = lamps[n]; i = p * 4;
+    var px = p % VIEW, py = (p - px) / VIEW, r = buf[i], g = buf[i + 1], b = buf[i + 2];
+    for (var dy = -R; dy <= R; dy++) for (var dx = -R; dx <= R; dx++) {
+      var d = Math.sqrt(dx * dx + dy * dy);
+      if (d > RR || d === 0) continue;
+      var qx = px + dx, qy = py + dy;
+      if (qx < 0 || qy < 0 || qx >= VIEW || qy >= VIEW) continue;
+      var w = (1 - d / RR); w = w * w * gain;
+      var q = (qy * VIEW + qx) * 3;
+      acc[q] += r * w; acc[q + 1] += g * w; acc[q + 2] += b * w;
+    }
+  }
+  for (p = 0; p < VIEW * VIEW; p++) {
+    var m = Math.max(acc[p * 3], acc[p * 3 + 1], acc[p * 3 + 2]);
+    if (m < 3) continue;
+    i = p * 4;
+    if (buf[i + 3] >= 254) {                                           // hull or outline: add the light
+      if (buf[i + 3] === 255 && em[buf[i] << 16 | buf[i + 1] << 8 | buf[i + 2]]) continue;
+      buf[i] = Math.min(255, buf[i] + acc[p * 3]); buf[i + 1] = Math.min(255, buf[i + 1] + acc[p * 3 + 1]);
+      buf[i + 2] = Math.min(255, buf[i + 2] + acc[p * 3 + 2]);
+    } else if (buf[i + 3] === 0) {                                     // empty: a translucent glow over the ground
+      buf[i] = acc[p * 3] / m * 255; buf[i + 1] = acc[p * 3 + 1] / m * 255; buf[i + 2] = acc[p * 3 + 2] / m * 255;
+      buf[i + 3] = Math.min(170, m * 1.5);
+    }
+  }
+}
+// ---- maple-lantern: villagers without a sword, the Shadow Chief, and the things that change during the game ----
+// The Chief is the bandit's figure and moves, with a straw hat, a scarf and eyes that glow.
+var CHIEF = withKeys(BANDIT, { hat: true, scarf: true, sleeve: true, thick: 1.1, pal: withKeys(BANDIT.pal, {
+  hat: [92, 70, 128], hatRim: [52, 38, 82], hatMid: [74, 54, 108], hatTop: [226, 178, 66], body: [70, 50, 104], sleeve: [88, 62, 128], belt: [226, 178, 66],
+  scarf: [196, 40, 92], legs: [44, 38, 62], foot: [40, 30, 44], skin: [168, 150, 176], eye: [255, 84, 84], blade: [214, 190, 255], guard: [226, 178, 66], trail: [196, 120, 255] }) });
+function folk(paint) {
+  var S = withKeys(paint.hat ? SWORDSMAN : BANDIT, { hat: !!paint.hat, scarf: !!paint.scarfed, saya: false, sleeve: true, torsoW: 4.4, torsoD: 3.2 }), pal = withKeys(S.pal, paint.pal), frames = [];
+  for (var f = 0; f < 4; f++) {
+    var b = -0.75 + 0.75 * Math.cos(f / 4 * TAU);
+    var fig = buildFigure(S, { root: [0, 0, b], lean: paint.lean, head: paint.lean, handR: [2.2, 3.6, 3.4 - b * 0.4], handL: [-2.2, 3.6, 3.4 - b * 0.4], footR: [2.2, 0, 0], footL: [-2.2, 0, 0] });
+    fig.lines = paint.stick ? [{ a: [6.4, 4, 0], b: [6.4, 4, 19], segs: [[1, "hilt"]], rad: 0.7 }] : [];
+    if (paint.stick) fig.prims.unshift({ t: 1, a: [2.2, 3.6, 12], b: [6.2, 4, 13], ra: 1.4, rb: 1.3, col: "sleeve", c: [4.2, 3.8, 12.5], br: 4 });
+    frames.push(figureSheet(fig, pal, []));
+  }
+  frames[0].frames = frames; frames[0].fps = 5; frames[0].loop = 0.8;
+  return frames[0];
+}
+function chief(name) {
+  return function () {
+    var A = ANIMS.bandit[name], frames = [];
+    for (var f = 0; f < A.frames; f++) {
+      var trail = [];
+      if ((A.trail || []).indexOf(f) >= 0) for (var s = 3; s < 12; s++) {
+        var sw = buildFigure(CHIEF, A.pose(f - 1 + s / 12)).lines.filter(function (l) { return l.sword; })[0];
+        trail.push({ a: vAdd(sw.a, vMul(vSub(sw.b, sw.a), 0.5)), b: sw.b, segs: [[1, "trail"]], rad: 0.6 });
+      }
+      frames.push(figureSheet(buildFigure(CHIEF, A.pose(f)), CHIEF.pal, trail));
+    }
+    frames[0].frames = frames; frames[0].fps = A.fps; frames[0].loop = A.frames / A.fps; frames[0].emissive = [CHIEF.pal.eye];
+    return frames[0];
+  };
+}
+function person(id, name, build, paints) { return { id: id, name: name, w: 24, h: 24, count: 30, view: 96, pos: [48, 74], maxSpacing: 1.5, shadowSlice: 1, sheetScale: 3, lightScale: 1, build: build, paintLabel: "Look", note: "", paints: paints }; }
+function thing(id, name, w, h, count, build, paints, more) { return withKeys({ id: id, name: name, w: w, h: h, count: count, view: 160, pos: [80, 110], maxSpacing: 1.5, shadowSlice: 1, sheetScale: 2, lightScale: 1, build: build, paintLabel: "State", note: "", paints: paints }, more || {}); }
+function noise(x, y, z) { var n = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453; return n - Math.floor(n); }
+function tint(c, k) { return [Math.round(clampN(c[0] * k, 0, 255)), Math.round(clampN(c[1] * k, 0, 255)), Math.round(clampN(c[2] * k, 0, 255))]; }
+function disc(S, z, cx, cy, r, c, speck) { for (var y = Math.floor(cy - r); y <= cy + r; y++) for (var x = Math.floor(cx - r); x <= cx + r; x++) { var dx = x + 0.5 - cx, dy = y + 0.5 - cy; if (dx * dx + dy * dy <= r * r) S.set(z, x, y, speck ? tint(c, 1 - speck / 2 + speck * noise(x, y, z)) : c); } }
+
+// A stone bowl on a pillar with steps: cold, or with a fire in it. "gold" is the one in the Chief's court.
+function beacon(paint) {
+  var S = makeSheet(34, 34, 62), stone = paint.stone, m = 17, z, i;
+  for (z = 0; z < 4; z++) S.rr(z, 3, 3, 30, 30, 4, tint(stone, 0.8 + 0.1 * noise(z, 1, 1)));
+  for (z = 4; z < 8; z++) S.rr(z, 7, 7, 26, 26, 3, tint(stone, z === 7 ? 1.12 : 0.95));
+  for (z = 8; z < 24; z++) disc(S, z, m, m, z < 10 || z > 21 ? 7 : 5.4, z % 6 === 0 ? tint(stone, 0.75) : stone, 0.16);
+  for (z = 12; z < 19; z++) for (i = -1; i < 2; i++) { S.set(z, m + i, 22, paint.mark); S.set(z, m + i - 1, 11, paint.mark); }
+  for (z = 24; z < 34; z++) {
+    var r = 7 + (z - 24) * 0.75;
+    disc(S, z, m, m, r, z > 31 ? tint(stone, 1.2) : stone, 0.14);
+    if (z === 30) disc(S, z, m, m, r, paint.mark);
+    if (z > 29) disc(S, z, m, m, r - 3, paint.fire ? [255, 150, 60] : [44, 38, 44]);
+  }
+  if (!paint.fire) for (z = 32; z < 36; z++) for (i = -4; i < 5; i++) { S.set(z, m + i, m + (i >> 1), [86, 60, 44]); S.set(z, m + (i >> 1), m - i, [70, 48, 38]); }
+  else for (z = 32; z < 60; z++) {
+    var t = (z - 32) / 28, w = 8.4 * Math.sqrt(1 - t) * (0.8 + 0.25 * Math.sin(z * 0.7));
+    disc(S, z, m + 1.8 * Math.sin(z * 0.42), m + 1.4 * Math.cos(z * 0.5), w, [255, 128, 48]);
+    if (t < 0.75) disc(S, z, m + 1.8 * Math.sin(z * 0.42), m + 1.4 * Math.cos(z * 0.5) + 1, w * 0.85, [255, 196, 84]);
+    if (t < 0.45) disc(S, z, m, m + 2.4, w * 0.72, [255, 240, 176]);
+  }
+  if (paint.fire) S.emissive = [[255, 150, 60], [255, 128, 48], [255, 196, 84], [255, 240, 176]];
+  return S;
+}
+// A treasure chest, shut or thrown open with the ember's light in it.
+function chest(paint) {
+  var S = makeSheet(34, 26, 34), wood = [142, 84, 46], dark = [92, 54, 36], gold = [236, 184, 72], z, x, y;
+  for (z = 0; z < 14; z++) for (y = 4; y < 24; y++) for (x = 2; x < 32; x++) {
+    var edge = x < 4 || x > 29 || z < 2 || z > 11, band = x === 10 || x === 11 || x === 22 || x === 23;
+    if (z > 4 && paint.open && x > 4 && x < 29 && y > 6 && y < 22) { if (z === 5) S.set(z, x, y, [255, 196, 84]); continue; }
+    S.set(z, x, y, edge || band ? gold : z % 4 === 0 ? dark : tint(wood, 0.92 + 0.16 * noise(x >> 2, y, z >> 2)));
+  }
+  if (!paint.open) {
+    for (z = 14; z < 24; z++) { var half = 10 * Math.sqrt(1 - Math.pow((z - 14) / 10.4, 2)); for (y = Math.ceil(14 - half); y < 14 + half; y++) for (x = 2; x < 32; x++) S.set(z, x, y, x < 4 || x > 29 || x === 10 || x === 11 || x === 22 || x === 23 || z === 14 ? gold : tint(wood, 1.05)); }
+    for (z = 9; z < 17; z++) for (x = 14; x < 20; x++) for (y = 24; y < 26; y++) S.set(z, x, y, z > 11 && z < 14 && x > 15 && x < 18 ? [40, 30, 30] : tint(gold, 1.08));
+  } else {
+    for (z = 12; z < 33; z++) for (y = 0; y < 5; y++) for (x = 2; x < 32; x++) if (y > 1 || (z > 15 && z < 30)) S.set(z, x, y, x < 4 || x > 29 || z > 30 || z < 14 || x === 10 || x === 11 || x === 22 || x === 23 ? gold : y > 3 ? dark : wood);
+    S.emissive = [[255, 196, 84]];
+  }
+  return S;
+}
+// Thorns that shut the way to the shrine: thick stems that arch over each other, with tips that glow.
+function thorns() {
+  var S = makeSheet(64, 30, 46), n, k, z, t, stem = [84, 52, 104], tip = [232, 96, 255];
+  for (n = 0; n < 15; n++) {
+    var x0 = 4 + noise(n, 1, 0) * 56, y0 = 7 + noise(n, 2, 0) * 16, a = noise(n, 3, 0) * TAU, reach = 10 + noise(n, 4, 0) * 12, high = 22 + noise(n, 5, 0) * 20;
+    for (k = 0; k <= 70; k++) {
+      t = k / 70; z = Math.round(high * Math.sin(t * Math.PI * 0.86));
+      var x = clampN(x0 + Math.cos(a) * reach * t, 4, 59), y = clampN(y0 + Math.sin(a) * reach * t * 0.6, 4, 25), r = 3.1 * (1 - t) + 1.1;
+      disc(S, z, x, y, r, tint(stem, 0.8 + 0.5 * noise(k >> 2, n, 1)));
+      if (k % 9 === 4) for (var j = 0; j < 4; j++) { S.set(z + j, Math.round(x + Math.cos(a + 1.5) * (r + j * 0.7)), Math.round(y + Math.sin(a + 1.5) * (r + j * 0.7)), j > 1 ? tip : [140, 84, 160]); S.set(z + j, Math.round(x - Math.cos(a + 1.5) * (r + j * 0.7)), Math.round(y - Math.sin(a + 1.5) * (r + j * 0.7)), [140, 84, 160]); }
+    }
+  }
+  S.emissive = [tip];
+  return S;
+}
+var FOLK = [
+  { name: "Village elder", lean: 0.16, stick: true, pal: { body: [112, 120, 140], sleeve: [134, 142, 162], belt: [70, 64, 86], legs: [74, 72, 92], hair: [236, 236, 240], band: [208, 210, 220], skin: [232, 186, 150], hilt: [124, 84, 52] } },
+  { name: "Tea granny", lean: 0.1, pal: { body: [200, 92, 112], sleeve: [222, 116, 132], belt: [246, 236, 214], legs: [120, 62, 84], hair: [168, 164, 172], band: [246, 236, 214], skin: [236, 192, 156], foot: [90, 60, 54] } },
+  { name: "Woodcutter's child", lean: 0, hat: true, pal: { body: [226, 168, 64], sleeve: [240, 190, 92], belt: [96, 128, 72], legs: [84, 104, 66], scarf: [96, 160, 84] } }
+];
+//CORE-END
+
+var OBJECTS = [
+  // The exporter evaluates this list together with the unmodified animation core.
+  ...(() => {
+    const {abs, hypot, sin, cos, PI, min, max, floor, ceil, round, sqrt} = Math;
+    const sides = [-1, 1];
+    const rgb = hex => [hex >> 16, hex >> 8 & 255, hex & 255];
+    const [tar, iron, steel, tin, nickel, ivory, linen, deep, teal, yellow,
+           rust, copper, brick, red, brass, gold, hide, leather, violet, orange] =
+      [0x1a2029,0x2f3d4c,0x4a5d6e,0x748998,0xa9bcc4,0xefe3c4,0xcdbb92,0x1f6f78,0x2f9a98,0xf2b632,
+       0x8c4326,0xb8622f,0xa8342e,0xd4503c,0xb98a3a,0xe2bd62,0x5d4030,0x8a6343,0x8051a6,0xe0782c].map(rgb);
+    const [honey, amber, flame, alarm, ice, lime, hot, arc] =
+      [0xffe9a8,0xffb347,0xff6a2b,0xff3b30,0x5ff0ff,0xb6ff5a,0xfff8e0,0xc77dff].map(rgb);
+    const paint = (name,a,trim,...glow) => ({name,a,trim,glow});
+
+    // Voxel centres are half-integers in x and y, integer levels in z.
+    // Positive y points out of the muzzle. Later solids replace earlier ones.
+    function workshop(w,h,n) {
+      const sheet = makeSheet(w,h,n);
+      function fill(l,r,b,f,lo,hi,material) {
+        const x0=max(0,ceil(l+w/2-.5)), x1=min(w-1,floor(r+w/2-.5));
+        const y0=max(0,ceil(b+h/2-.5)), y1=min(h-1,floor(f+h/2-.5));
+        for(let z=max(0,ceil(lo));z<=min(n-1,floor(hi));z++)
+          for(let j=y0;j<=y1;j++) for(let i=x0;i<=x1;i++) {
+            const c=material(i+.5-w/2,j+.5-h/2,z);
+            if(c) sheet.set(z,i,j,c);
+          }
+      }
+      function box(l,r,b,f,lo,hi,c,radius=0) {
+        const k=min(radius,(r-l)/2,(f-b)/2), kz=min(radius,(hi-lo+1)/2);
+        fill(l,r,b,f,lo,hi,(x,y,z)=>{
+          if(radius) {
+            const u=max(0,k-min(x-l,r-x)), v=max(0,k-min(y-b,f-y));
+            const t=max(0,kz-min(z-lo,hi-z)-.5)*k/kz;
+            if(u*u+v*v+t*t>k*k) return;
+          }
+          return typeof c==='function'?c(x,y,z):c;
+        });
+      }
+      function oval(cx,cy,cz,rx,ry,rz,c) {
+        fill(cx-rx,cx+rx,cy-ry,cy+ry,cz-rz,cz+rz,(x,y,z)=>{
+          if(((x-cx)/rx)**2+((y-cy)/ry)**2+((z-cz)/rz)**2<=1)
+            return typeof c==='function'?c(x,y,z):c;
+        });
+      }
+      // Turn a profile around the post (Z), muzzle (Y) or trunnion (X).
+      function post(cx,cy,lo,hi,r,c) {
+        fill(cx-r,cx+r,cy-r,cy+r,lo,hi,(x,y,z)=>{
+          const d=hypot(x-cx,y-cy);
+          if(d<=r) return typeof c==='function'?c(d,z,x,y):c;
+        });
+      }
+      function nose(cx,cz,b,f,r,c) {
+        fill(cx-r,cx+r,b,f,cz-r,cz+r,(x,y,z)=>{
+          const d=hypot(x-cx,z-cz);
+          if(d<=r) return typeof c==='function'?c(d,y,x,z):c;
+        });
+      }
+      function axle(cy,cz,l,r,rad,c) {
+        fill(l,r,cy-rad,cy+rad,cz-rad,cz+rad,(x,y,z)=>{
+          const d=hypot(y-cy,z-cz);
+          if(d<=rad) return typeof c==='function'?c(d,x,y,z):c;
+        });
+      }
+      function rod([a,b,c],[u,v,t],r,col,end=r) {
+        const dx=u-a,dy=v-b,dz=t-c, len=dx*dx+dy*dy+dz*dz||1, m=max(r,end);
+        fill(min(a,u)-m,max(a,u)+m,min(b,v)-m,max(b,v)+m,min(c,t)-m,max(c,t)+m,(x,y,z)=>{
+          const k=min(1,max(0,((x-a)*dx+(y-b)*dy+(z-c)*dz)/len));
+          if(hypot(x-a-k*dx,y-b-k*dy,z-c-k*dz)<=r+(end-r)*k) return col;
+        });
+      }
+      function pipe(points,r,c) {
+        for(let i=1;i<points.length;i++) rod(points[i-1],points[i],r,c);
+      }
+      // The tearing cuts can leave tiny chips. Keep only metal connected
+      // to a foundation, including both separate feet of the burst shutter.
+      function keepAnchored() {
+        const area=w*h, attached=new Uint8Array(area*n), queue=[];
+        function visit(i) {
+          if(i>=0 && i<attached.length && !attached[i] && sheet.data[i*4+3]) {
+            attached[i]=1;
+            queue.push(i);
+          }
+        }
+        for(let j=0;j<h;j++) for(let i=0;i<w;i++) visit(j*w*n+i);
+        while(queue.length) {
+          const i=queue.pop(), x=i%w, z=floor(i/w)%n;
+          if(x) visit(i-1);
+          if(x<w-1) visit(i+1);
+          if(z) visit(i-w);
+          if(z<n-1) visit(i+w);
+          visit(i-w*n);
+          visit(i+w*n);
+        }
+        for(let i=0;i<attached.length;i++) {
+          if(!attached[i] && sheet.data[i*4+3]) sheet.data.fill(0,i*4,i*4+4);
+        }
+      }
+      return {sheet,fill,box,oval,post,nose,axle,rod,pipe,keepAnchored};
+    }
+    function machine(id,name,w,h,count,paints,draw,frames=1,fps=0,shadowSlice=1) {
+      const view=2*ceil(max(hypot(w,h)+18,count+max(w,h)*.76+14)/2);
+      return {id,name,w,h,count,paints,view,pos:[view/2,round(view/2+count*.45)],
+        maxSpacing:1.5,shadowSlice,sheetScale:w>60?1:w<20?5:3,
+        note:frames>1?frames+' frames at '+fps+' fps.':'',
+        build(p) {
+          const sheets=Array.from({length:frames},(_,f)=>{
+            const m=workshop(w,h,count);
+            draw(m,p,paints.indexOf(p),f);
+            return m.sheet;
+          });
+          const s=sheets[0];
+          s.emissive=p.glow;
+          if(frames>1) { s.frames=sheets; s.fps=fps; s.loop=frames/fps; }
+          return s;
+        }
+      };
+    }
+
+    function crab({box,oval,post,rod,fill},p,i,f) {
+      const bob=f%2, pinch=[0,1,3,2][f];
+      // Three outriggers per side. Alternate tripods carry the weight.
+      for(const s of sides) for(let j=-1;j<=1;j++) {
+        const step=(f+(s<0?2:0)+(j?0:2))%4;
+        const x=s*(20-abs(j)*2), y=-5+j*8+[0,2,0,-2][step], lift=step===0?2:0;
+        const knee=[x-s,y,9+lift];
+        rod([s*9,-5+j*6,9+bob],knee,2.5,steel);
+        rod(knee,[x,y,2+lift],2.2,iron,1.7);
+        oval(...knee,2.7,2.6,2.6,brass);
+        box(x-2,x+2,y-2,y+2,lift,lift+3,tin,1);
+      }
+      oval(0,-5,10+bob,14.4,11.7,6,iron);
+      oval(0,-5,13+bob,15.2,12,10.6,(x,y,z)=>{
+        if(z<12+bob) return brick;
+        if(z<14+bob) return brass;
+        if(hypot(x-8,y+1)<1.75 || hypot(x-6.5,y+2.5)<1.1) return tin;
+        return red;
+      });
+      post(0,-6,21+bob,23+bob,5,(d,z)=>d>3.6?brick:steel);
+      for(const x of [-2,0,2]) box(x-1,x,-8,-4,24+bob,24+bob,gold);
+      for(const s of sides) {
+        for(const y of [-10,-4,2]) oval(s*(y===2?10:11),y,19+bob,1.45,1.45,1.35,gold);
+        // Forged C-jaws swing inward on cover plates with large brass pins.
+        rod([s*9,1,9],[s*16,9,9],3.1,iron);
+        const t=16-pinch;
+        fill(-22,22,5,18,4+bob,15+bob,(x,y,z)=>{
+          const u=x*s-t, v=z-bob;
+          const inner=y<11?-7+abs(y-9)*1.2:y<14?-1:-10+max(0,15-y)*4;
+          if(u<inner || u>6-max(0,y-13)*.95 || u>3+y-6) return;
+          if(u < -3 && (v<7 || v>12)) return;
+          if(u < -5 && y>13 && v>10+(u+6)*.28) return;
+          if(u < -5 && y<11 && v<11) return;
+          if(y>16 && v>12 || y<7 && v>12 || v<5 || v>14) return;
+          if(u < -4) return y>13?yellow:gold;
+          if(u < -2) return steel;
+          if(v<=6) return brick;
+          return red;
+        });
+        post(t*s,10,13+bob,14+bob,3.4,brick);
+        post(t*s,10,15+bob,15+bob,2.3,(d,z,x)=>abs(x-t*s)<.65?brass:gold);
+      }
+      box(-11,11,2,8,12+bob,19+bob,brick,3);
+      box(-9,9,5,9,13+bob,18+bob,tar,2);
+      box(-6,6,8,10,15+bob,17+bob,alarm,1.5);
+      for(const s of sides) {
+        box(s*11-1,s*11+1,3,7,14+bob,17+bob,brass,1);
+        box(s*5-1,s*5+1,6,8,10+bob,11+bob,nickel,1);
+      }
+      box(-10,10,4,8,19+bob,20+bob,red,1);
+    }
+
+    function gunner({post,box,nose,axle,rod,oval,pipe},p,i,f) {
+      const bob=[0,1,1][f%3], z=27+bob;
+      for(const s of sides) {
+        const k=(f+(s>0?0:3))%6, y=[6,3,-3,-6,-3,3][k], up=[0,0,0,0,4,3][k];
+        const knee=[s*11,3+y*.54,10+up*.65], ankle=[s*10,y,4+up];
+        rod([s*7,-3,z-9],knee,2.05,steel,1.7);
+        rod(knee,ankle,1.45,nickel);
+        oval(...knee,3,3,3,brass);
+        axle(knee[1],knee[2],s*11-2,s*11+2,1.7,steel);
+        box(s*10-4,s*10+4,y-3,y+6,up,up+2,iron,1.4);
+        box(s*10-3,s*10+3,y-2,y+5,up+2,up+4,copper,1.5);
+        box(s*10-3,s*10+3,y+2,y+6,up+2,up+4,gold,1.5);
+      }
+      // Kettle bail over a lift-off lid, with two big trunnions and a wood grip.
+      for(const s of sides) {
+        pipe([[s*14,-4,z+2],[s*14,-8,z+10],[s*10,-12,z+15],[s*5,-13,z+16]],1.5,brass);
+        axle(-4,z+2,s*13-3,s*13+3,3.9,steel);
+        axle(-4,z+2,s*16-1,s*16+1,2,gold);
+      }
+      axle(-13,z+16,-7,7,2.1,hide);
+      oval(0,-4,z,13.4,12.4,11.3,(x,y,h)=>{
+        if(h<z-6) return iron;
+        if(h<z-4) return brass;
+        if(h<z+8) return ivory;
+        return tin;
+      });
+      post(0,-4,z+8,z+9,9.3,brass);
+      oval(0,-4,z+9,8,8,2.9,steel);
+      post(0,-4,z+11,z+13,3.3,gold);
+      for(const s of sides) {
+        nose(s*8,z+1,3,6,1.45,brass);
+        nose(s*8,z-2,3,6,1.45,brass);
+      }
+      nose(0,z+4,3,9,5.5,brass);
+      nose(0,z+4,8,10,4.6,tar);
+      nose(0,z+4,9,11,3,alarm);
+      // The lower bell turns up at the lip, leaving the bore hollow.
+      nose(0,z-4,4,9,4.7,steel);
+      nose(0,z-4,8,13,3.4,tin);
+      nose(0,z-3,12,17,4.6,(d,y)=>d<2.8?(y<14?tar:null):y<14?steel:gold);
+    }
+
+    function drone({post,oval,rod,pipe,nose},p,i,f) {
+      // Keep the float out in front of the rotor shaft. Its claw tips hang below the stripe.
+      for(const s of sides) {
+        pipe([[s*2,6,6],[s*7,10,4],[s*7,13,1],[s*4,15,1]],1.35,gold);
+        oval(s*7,10,4,1.8,1.8,1.8,steel);
+      }
+      oval(0,5,11,11.3,11.8,8.4,(x,y,z)=>z<6?iron:z<8?red:z<14?ivory:red);
+      post(0,5,7,8,11.2,brick);
+      post(0,2,17,19,5.3,iron);
+      nose(0,11,13,17,4.25,iron);
+      nose(0,11,16,18,3.45,tar);
+      nose(0,11,17,19,2.45,flame);
+      post(0,0,21,22,20,(d,z,x,y)=>{
+        if(d<17.4) return;
+        if(abs(f?(x+y)*.707:x)<3||abs(f?(x-y)*.707:y)<3) return ivory;
+        return z===21?brick:red;
+      });
+      for(let k=0;k<3;k++) {
+        const a=(k*2+f)*PI/3;
+        const at=(u,v)=>[cos(a)*u-sin(a)*v,sin(a)*u+cos(a)*v,21];
+        rod(at(2,0),at(15,3),1.25,steel,2);
+        rod(at(13,2.5),at(17,3),1.8,ivory,1.3);
+      }
+      post(0,0,20,22,4.5,brass);
+      post(0,0,23,23,3,red);
+    }
+
+    function roller({axle,rod,oval},p,i,f) {
+      const phase=f*PI/12;
+      // A sixth turn repeats the pattern. Two tyres run just inside the stud tips.
+      axle(0,13.5,-22,22,13.4,(d,x,y,z)=>{
+        const u=abs(x), a=Math.atan2(y,z-13.5)-phase;
+        if(u>19) {
+          if(d>11.5 && u>20) return;
+          return d>9?tin:d>6?iron:d>4?brass:steel;
+        }
+        if(u>15) return u>16 && u<18?brass:iron;
+        if(u<2 && d<12.35) return steel;
+        if(d>11.5) return;
+        if(d>10.4 && abs(sin(a*3))<.15) return steel;
+        return tin;
+      });
+      axle(0,13.5,-23,23,3.1,gold);
+      for(let j=0;j<6;j++) {
+        const a=phase+j*PI/3;
+        const point=(x,r,t=a)=>[x,r*sin(t),13.5+r*cos(t)];
+        for(const s of sides) {
+          const t=a+(s<0?PI/6:0);
+          rod(point(s*8,10,t),point(s*8,12,t),2.85,brass,2.4);
+          rod(point(s*8,12,t),point(s*8,13,t),2.1,gold,1.65);
+          oval(...point(s*14,11.3),1.2,1.3,1.25,nickel);
+          oval(...point(s*21.6,7.6),1.2,1.25,1.25,tin);
+        }
+      }
+    }
+
+    function turret({post,box,oval,nose,axle,rod,pipe,fill,keepAnchored},p,i) {
+      const bent=i===1, friendly=i===2, coat=p.a;
+      // The head slews on a rope-wrapped mooring bitt. Four dogs fasten its foot.
+      post(0,-3,0,4,19,(d,z)=>d>18&&z===4?null:z<2?iron:steel);
+      for(const s of sides) for(const t of sides) {
+        const x=s*13,y=-3+t*11;
+        box(x-4,x+4,y-4,y+4,0,4,steel,2);
+        post(x,y,4,5,2.3,brass);
+      }
+      post(0,-3,4,12,12,iron);
+      post(0,-3,5,10,13.1,(d,z,x,y)=>{
+        const turn=Math.atan2(y+3,x)/PI;
+        return (z+turn+2)%2<.38 ? leather:linen;
+      });
+      post(0,-3,11,14,16.5,(d,z)=>z===14?tin:iron);
+      axle(-3,12,-22,22,3.4,steel);
+      for(const s of sides) axle(-3,12,s*20-2,s*20+2,4.6,tin);
+      post(0,-4,14,17,12,tar);
+
+      // The split follows a jagged path across the lid and down the front.
+      // The two castings settle at different angles when the bearing collapses.
+      fill(-19,19,-21,12,11,36,(x,y,z)=>{
+        const seam=x+1.2+1.8*sin(y*.52+z*.24)+y*.19;
+        const right=seam>0;
+        const h=bent?z+(right?6:3)+x*.17+(y+4)*.18:z;
+        const d=hypot(x,(y+5)*1.1);
+        if(h<16 || h>34 || d>16.5-max(0,19-h)*.8) return;
+        if(h>30 && d>16.5-sqrt(h-30)*2.75) return;
+        if(bent && abs(seam)<2 && h>21) return;
+        if(bent && abs(seam)<3.1 && h>22) return tin;
+        if(friendly && h>=31 && d>10.6) return ivory;
+        if(!bent && !friendly && h>=31 && hypot(x+7,y+1)<2) return tin;
+        if(h<18) return iron;
+        if(h<21) return bent?rust:friendly?ivory:copper;
+        return coat;
+      });
+      for(const s of sides) {
+        const dz=bent?(s>0?-8:-2):0;
+        axle(-4,24+dz,14*s-4,14*s+4,5.8,steel);
+        axle(-4,24+dz,17*s-2,17*s+2,4,bent?iron:brass);
+        axle(-4,24+dz,19*s-1,19*s+1,2,bent?steel:tin);
+        if(!bent) {
+          nose(s*8,23,3,11,5.9,iron);
+          nose(s*8,23,11,19,3.9,tin);
+          nose(s*8,23,13,15,4.5,brass);
+          nose(s*8,23,17,22,5,(d,y)=>{
+            if(d<2.9) return y<18.5?tar:null;
+            return y>20?nickel:steel;
+          });
+        } else {
+          const y=s>0?12:14, z=s>0?15:19;
+          nose(s*8,z,2,y,4.8,iron);
+          if(s<0) {
+            rod([-8,y,z],[-13,18,15],3.5,steel);
+            nose(-13,15,17,21,4.35,(d,y)=>d<2.6?(y<19?tar:null):tin);
+          } else {
+            rod([8,y,z],[11,17,9],3.2,tin);
+            rod([11,17,9],[11,17,7],4.2,iron);
+          }
+        }
+      }
+      if(bent) {
+        pipe([[-2,-9,24],[-1,-10,33],[4,-8,34],[6,-6,28]],1.2,copper);
+        pipe([[0,0,21],[0,-1,30],[-4,1,32]],1,brass);
+        box(-13,-6,-10,-3,29,32,steel,1);
+        for(const y of [-8,-5]) box(-12,-7,y-1,y,32,33,tin);
+        keepAnchored();
+        return;
+      }
+      box(-8,8,3,10,25,32,iron,2.5);
+      box(-6,6,9,11,26,31,tar,1.5);
+      box(-4,4,10,12,27,30,friendly?lime:alarm,1.5);
+      box(-8,8,2,10,32,33,coat,1);
+      for(const s of sides) {
+        for(const y of [-10,-5,0]) post(s*11,y,31,33,1.45,gold);
+      }
+      post(0,-6,34,35,6.6,iron);
+      post(0,-6,35,36,5.4,brass);
+      if(friendly) {
+        oval(0,-6,36,4.1,4.1,3.7,lime);
+      } else {
+        post(0,-6,36,37,4,coat);
+        box(-4,4,-7,-5,37,38,tin,1);
+      }
+    }
+
+    function beamer({post,box,rod,fill,nose},p,i) {
+      // Squat lighthouse pedestal with four cast knees and a narrow waist.
+      post(0,0,0,5,15.6,(d,z)=>z<2?iron:steel);
+      post(0,0,5,7,13.7,brass);
+      post(0,0,7,22,11,(d,z)=>d>11-(z-7)*.19?null:z<12?deep:ivory);
+      for(const s of sides) for(const t of sides) {
+        rod([s*10,t*9,4],[s*6,t*6,17],2.6,iron,1.6);
+        post(s*10,t*9,5,7,1.8,gold);
+      }
+      post(0,0,18,21,12,iron);
+      box(-18,18,-11,14,21,24,brass,2);
+      box(-16,16,-10,12,23,37,deep,3);
+      box(-17,17,6,15,24,36,iron,2.5);
+      box(-15,15,11,16,25,34,tar,2);
+      box(-14,14,14,17,27,33,(x,y,z)=>{
+        if(i) return abs(x)<11 && z>=29 && z<=31?hot:flame;
+        return abs(x)>11?steel:z===30||z===31?teal:deep;
+      },2);
+      for(const s of sides) {
+        for(const y of [-7,10]) {
+          post(s*16,y,23,37,2.4,brass);
+          post(s*16,y,26,33,1.9,ivory);
+        }
+        for(const z of [25,34]) nose(15*s,z,13,16,1.4,gold);
+        for(const x of [7,10,13]) box(x*s-1,x*s+1,13,16,24,25,brass,1);
+      }
+      for(const z of [26,30,34]) box(-11,11,-12,-9,z-1,z,steel,1);
+      // Rolled eave, tapered cap and a stout vent that pierces the roof.
+      box(-20,20,-14,15,36,38,brick,2);
+      box(-18,18,-13,14,35,36,brass,1);
+      fill(-19,19,-14,15,39,45,(x,y,z)=>{
+        const edge=max(abs(x)*.78,abs(y));
+        if(edge<15-1.42*(z-38)) {
+          if(hypot(x-9,y-8)<1.75 || hypot(x-11,y-9)<1.25) return tin;
+          return red;
+        }
+      });
+      post(0,0,44,45,7,brass);
+      post(0,0,46,49,5,(d,z,x,y)=>abs(x)<1||abs(y)<1?gold:iron);
+      post(0,0,50,51,6.2,brass);
+      for(const s of sides) {
+        for(const t of sides) {
+          rod([s*16,t*13,38],[s*7,t*5,45],1.05,brass);
+          post(s*17,t*12,38,39,1.45,gold);
+        }
+      }
+    }
+
+    // Each cell on the die is a single voxel. Stamp it proud of both panels.
+    const dies=[
+      [
+        '............',
+        '.##..##..##.',
+        '.##..##..##.',
+        '.##..##..##.',
+        '.##..##..##.',
+        '.##..##..##.',
+        '.##..##..##.',
+        '.##..##..##.',
+        '.##..##..##.',
+        '............',
+        '............'
+      ],[
+        '....####....',
+        '....####....',
+        '....####....',
+        '##...##...##',
+        '###..##..###',
+        '####.##.####',
+        '.###.##.###.',
+        '..##.##.##..',
+        '...#.##.#...',
+        '.....##.....',
+        '............'
+      ],[
+        '.....##.....',
+        '.....##.....',
+        '....####....',
+        '....####....',
+        '...######...',
+        '...######...',
+        '..########..',
+        '..########..',
+        '.###.##.###.',
+        '.#...##...#.',
+        '.....##.....'
+      ],[
+        '.......###..',
+        '......##....',
+        '....####....',
+        '...######...',
+        '..########..',
+        '..########..',
+        '..########..',
+        '..########..',
+        '..########..',
+        '...######...',
+        '....####....'
+      ],[
+        '.###....###.',
+        '.###....###.',
+        '............',
+        '.###....###.',
+        '.###....###.',
+        '.###....###.',
+        '.###....###.',
+        '.####..####.',
+        '..########..',
+        '...######...',
+        '....####....'
+      ],[
+        '....####....',
+        '..########..',
+        '.##########.',
+        '.##########.',
+        '############',
+        '############',
+        '############',
+        '.##########.',
+        '.##########.',
+        '..########..',
+        '....####....'
+      ]
+    ];
+    function toolbox({box,pipe,axle,post},p,i) {
+      // Steel toe caps, a deep lip on the lid and two inset toggle latches.
+      box(-14,14,-10,9,1,14,p.a,2.2);
+      box(-14,14,-10,9,0,2,steel,1.5);
+      box(-15,15,-11,10,12,13,iron,1);
+      box(-15,15,-11,10,14,16,p.a,1.4);
+      for(const s of sides) {
+        const x=s*11;
+        for(const y of [-8,7]) {
+          box(x-3.5,x+3.5,y-3,y+3,0,4,tin,1.7);
+          post(x,y,16,17,1.45,gold);
+        }
+        box(x-2,x+2,8,11,7,14,steel,1);
+        box(x-1,x+1,10,11,9,12,ivory);
+        box(s*14-1,s*14+1,-5,4,6,9,iron,1);
+        box(x-2,x+2,-11,-9,8,15,tin,1);
+      }
+      pipe([[-8,-9,16],[-8,-9,21],[-6,-9,22],[6,-9,22],[8,-9,21],[8,-9,16]],1.4,brass);
+      axle(-9,22,-6,6,1.85,hide);
+      box(-8,8,-6,9,16,17,iron,2);
+      box(-8,8,8,10,1,15,iron,2);
+      dies[i].forEach((row,j)=>{
+        for(let a=0;a<row.length;a++) {
+          if(row[a]!== '#') continue;
+          const x=a-6, y=j-4, z=13-j;
+          const enamel=i===4 && j<2?hot:p.trim;
+          box(x,x+1,y,y+1,17,18,enamel);
+          box(x,x+1,9,11,z,z,enamel);
+        }
+      });
+      if(i===5) {
+        post(0,1.5,18,18,4.2,d=>d<2.3?lime:deep);
+        box(-4,4,10,11,4,12,(x,y,z)=>{
+          const d=hypot(x,z-8);
+          if(d<=4.2) return d<2.3?lime:deep;
+        });
+      }
+    }
+
+    function boots({box,oval,post,rod}) {
+      // The boots share a shallow bronze carrier. Brass vanes flare up from each ankle.
+      post(0,0,0,2,11.8,(d,z)=>d>10?brass:z===2?steel:iron);
+      for(const s of sides) {
+        const x=s*4;
+        box(x-3.4,x+3.4,-7,11,3,5,ice,2);
+        box(x-3.4,x+3.4,-7,10,5,6,hide,1.5);
+        box(x-3.4,x+3.4,-6,9,6,10,leather,2);
+        box(x-3.4,x+3.4,-6,2,8,16,copper,1.7);
+        oval(x,6,8,3.4,4.2,3,brass);
+        for(const z of [10,12,14]) box(x-2,x+2,2,4,z,z,ivory);
+        box(x-3.4,x+3.4,-7,3,15,17,brass,1.6);
+        box(x-2,x+2,-5,1,17,17,tar,1);
+        for(let j=0;j<3;j++) {
+          rod([s*6,0,10+j],[s*11,-2-j*3,11+j*4.5],1.7,brass,1.2);
+          rod([s*8,-1-j,11+j*2],[s*11,-2-j*3,12+j*4.5],1.1,gold,1.1);
+        }
+        oval(s*8,1,11,2.2,2.2,2.2,brass);
+      }
+    }
+
+    function heartCan({post,rod,pipe,fill}) {
+      // Oil pot with a crook spout and a separate wire loop on the pump side.
+      post(-1,0,0,2,8,(d,z)=>z?deep:brass);
+      post(-1,0,3,13,7.5,(d,z)=>{
+        if(d>7.6-max(0,z-8)*.73) return;
+        return z<5?teal:ivory;
+      });
+      post(-1,0,13,15,4.2,brass);
+      post(-1,0,16,20,2.3,iron);
+      pipe([[4,-1,12],[8,-1,13],[9,-1,11],[9,-1,6],[5,-1,5]],1.15,brass);
+      rod([-5,-1,10],[-8,-6,17],2.4,brass,1.2);
+      rod([-8,-6,17],[-9,-9,19],1.2,tin);
+      // Cast the heart on a tilted spindle so its lobes clear the pot.
+      const tilt=.2;
+      fill(-7,7,-8,10,13,23,(x,y,z)=>{
+        const a=(z-20)*sin(tilt)-(y-1)*cos(tilt);
+        const t=(z-20)*cos(tilt)+(y-1)*sin(tilt);
+        const u=abs(x-.5);
+        if(t < -1.35 || t>1.4) return;
+        if(a>1.1 ? hypot(u-3.5,a-1.5)>3.52 : u>6.82+(a-1.1)*.91) return;
+        if(a>2.1+1.2*u)return;
+        return t<-.4?brick:red;
+      });
+    }
+
+    function rivet({nose},p) {
+      // Mushroom head at the tail, forged neck and a hot nose.
+      nose(0,2.5,-7,7,3,(d,y)=>{
+        if(y<-4) return y<-6&&d>2.4?null:p.a;
+        if(d>(y<2?1.55:y>5?1.3:2.3)) return;
+        if(y>1 || y<-3) return p.trim;
+        return p.a;
+      });
+    }
+
+    function shell({oval},p) {
+      oval(0,0,5.5,6,6,6,(x,y,z)=>{
+        // A recessed hot centre stays inside the coloured rim at every heading.
+        const h=z-5.5;
+        if(h>=0 && hypot(x,y)<4.45) return h>1.5?null:hot;
+        return p.a;
+      });
+    }
+
+    function bomb({post,oval,rod},p,i,f) {
+      oval(0,0,6,6.45,6.45,6.4,(x,y,z)=>z===6||z===7?copper:iron);
+      for(let k=0;k<6;k++) {
+        const a=k*PI/3;
+        rod([5*cos(a),5*sin(a),7],[6*cos(a),6*sin(a),8],1.5,brass,1.15);
+      }
+      post(0,0,11,12,3.6,tin);
+      oval(0,0,13,2.65,2.65,2.7,f?brick:alarm);
+    }
+
+    function gate({box,fill,post,rod,nose,pipe,keepAnchored},p,i) {
+      for(const s of sides) {
+        const x=s*83;
+        // Sliding shoes, inch-thick side cheeks and bolt-on inspection covers.
+        box(x-12,x+12,-12,12,0,5,iron,2);
+        box(x-11,x+11,-11,11,5,8,steel,1);
+        for(const u of [-8,8]) for(const y of [-8,8]) post(x+u,y,8,9,2.1,brass);
+        if(i) {
+          // Cut through each flange separately, then curl the torn outside edges.
+          const top=s<0?23:17;
+          fill(-95,95,-11,12,7,32,(u,y,z)=>{
+            const lean=(max(0,z-10)**2)*.024;
+            const a=(u-x)*s-lean;
+            if(abs(a)>9 || abs(y)>9) return;
+            const rib=abs(a)>6, edge=abs(y)>6;
+            const end=top+round(a*.32+sin(.75*a)*1.7+sin(y*.7)*1.7);
+            if(z>end+(rib?3:0)) return;
+            if(!rib&&!edge&&z>10) return;
+            if(z>end+(rib?0:-2)) return rust;
+            if(rib) return tin;
+            return z<13?yellow:steel;
+          });
+          pipe([[x,0,9],[x-s*3,0,top-1],[x-s*8,1,top+3],[x-s*11,3,top]],1.55,copper);
+          rod([x+s*3,3,9],[x+s*6,5,top+5],1.45,iron);
+          // Crushed ends of the lowest slats point outwards from the clear span.
+          for(let j=0;j<3;j++) {
+            const h=3+4*j;
+            const tip=s*(67+j*2);
+            rod([x,0,h],[tip,2-j*3,h+2*j],2.15,j===1?yellow:tin,1.7);
+            rod([x,5,h],[tip,7-j,h+j],1.7,j===1?yellow:steel,1);
+          }
+          continue;
+        }
+        box(x-9,x+9,-11,10,7,47,steel,2);
+        for(const u of [-7,7]) box(x+u-1.5,x+u+1.5,-10,11,9,47,tin,1);
+        box(x-5,x+5,9,11,13,42,iron,1.5);
+        box(x-4,x+4,10,12,22,34,brass,1.5);
+        for(const z of [24,28,32]) box(x-3,x+3,11,13,z,z+1,iron);
+        for(const z of [16,39]) nose(x,z,10,13,2,brass);
+        box(x-10,x+10,-12,12,43,46,yellow,1);
+        box(x-11,x+11,-12,12,46,50,iron,2);
+        box(x-9,x+9,-10,10,50,51,tin,1);
+        box(x-4,x+4,-7,7,51,51,steel,1.5);
+        for(const y of [-4,0,4]) box(x-3,x+3,y-1,y+1,51,51,iron,1);
+        for(const u of [-6,6]) for(const y of [-7,7]) post(x+u,y,51,51,1.7,brass);
+      }
+      if(i) { keepAnchored(); return; }
+      // Folded shutter leaves. The lock engages the centre seam, in front of the ribs.
+      box(-75,75,-8,1,1,46,iron,1);
+      for(let j=0;j<5;j++) {
+        const z=2+j*9;
+        for(const s of sides) {
+          const cx=s*37.5;
+          box(cx-37,cx+37,-9,3,z,z+7,tin,1.35);
+          box(cx-36,cx+36,-10,4,z+1,z+2,steel,1);
+          for(const a of [22,66]) nose(a*s,z+5,2,4,1.35,nickel);
+        }
+      }
+      for(const s of sides) {
+        for(const a of [18,62]) {
+          const x=s*a;
+          box(x-2,x+2,-10,5,1,46,steel,1);
+          for(const z of [6,16,33,42]) nose(x,z,4,6,1.5,brass);
+        }
+      }
+      const chevron=(x,y,z)=>(floor((abs(x)+z*.72)/8)%2)?yellow:iron;
+      box(-75,75,-10,5,16,30,iron,1);
+      // The lower rail pitches toward the road, turning the striped face up.
+      for(let z=17;z<=29;z++) {
+        const over=5+(29-z)*.52;
+        box(-74,74,-11,over,z,z,chevron);
+      }
+      box(-75,75,-10,5,0,3,steel,1);
+      box(-75,75,-10,5,45,48,steel,1.5);
+      box(-75,75,-8,3,48,49,(x,y,z)=>floor((abs(x)-y*.72+3)/8)%2?yellow:iron,1);
+      // Six lugged ears lock the deep, round power socket to the centre stile.
+      nose(0,24,3,10,17.5,iron);
+      nose(0,24,7,11,15,brass);
+      nose(0,24,9,12,12.3,iron);
+      nose(0,24,10,13,10.5,(d,y)=>d>9?copper:flame);
+      for(const s of sides) {
+        box(18*s-2,18*s+2,2,10,12,35,iron,1.5);
+        for(const z of [14,33]) nose(s*18,z,9,12,1.6,gold);
+      }
+      for(let j=0;j<6;j++) {
+        const a=j*PI/3,x=14*cos(a),z=24+14*sin(a);
+        nose(x,z,7,12,2.9,steel);
+        nose(x,z,11,13,1.65,nickel);
+      }
+    }
+
+    function wave({rod}) {
+      // Bowed advancing lip, with forked crests shedding sparks to the rear.
+      const lip=x=>[x,5-.009*x*x,1.5+1.1*cos(x*PI/8)];
+      for(let x=-28;x<28;x+=2) {
+        const a=lip(x), b=lip(x+2);
+        rod(a,b,1.85,flame);
+        rod([a[0],a[1]+1,a[2]+1],[b[0],b[1]+1,b[2]+1],1.12,amber);
+      }
+      for(const [x,dx,h] of [[-25,-3,6],[-18,3,4],[-11,-3,9],[-3,2,6],[6,-3,5],[13,4,8],[21,2,4],[26,3,6]]) {
+        const a=lip(x), b=[x+dx*.4,a[1]-3,h*.66];
+        rod(a,b,2.15,flame,1.4);
+        rod(b,[x+dx,a[1]-5,h],1.4,amber,.85);
+      }
+      for(const [x,y] of [[-21,-6],[-5,-3],[9,-5],[25,-5]])
+        rod([x,y,6],[x+1,y-1,7],1.05,amber);
+    }
+
+    return [
+      machine('crab','Clamp crab',44,36,26,[paint('Dock red',red,brass,alarm)],crab,4,10,9),
+      machine('gunner','Kettle walker',34,34,46,[paint('Cream enamel',ivory,steel,alarm)],gunner,6,10),
+      machine('drone','Buoy drone',40,40,24,[paint('Channel buoy',red,ivory,flame)],drone,2,15,10),
+      machine('roller','Barrel roller',46,28,28,[paint('Studded drum',tin,gold)],roller,4,12,11),
+      machine('turret','Mooring turret',44,44,40,[
+        paint('Working',red,brass,alarm), paint('Wrecked',iron,rust), paint('Repaired',teal,ivory,lime)
+      ],turret),
+      machine('beamer','Lantern post sentry',40,34,52,[
+        paint('Calm',deep,brass), paint('Charging',flame,hot,flame,hot)
+      ],beamer),
+      machine('toolbox','Supply box',30,22,24,[
+        paint('Three bars',yellow,honey,honey), paint('Fan',orange,amber,amber),
+        paint('Spike',steel,ice,ice), paint('Fuse',red,hot,hot),
+        paint('Magnet',violet,arc,arc,hot), paint('Shield',teal,lime,lime)
+      ],toolbox),
+      machine('boots','Winged work boots',24,24,22,[paint('Brass wings',leather,ice,ice)],boots),
+      machine('heart-can','Heart oil can',20,20,24,[paint('Heart valve',ivory,red)],heartCan),
+      machine('rivet','Hot rivet',6,14,6,[
+        paint('Hot brass',amber,honey,amber,honey),paint('Steel',tin,ice,ice),paint('Violet',violet,arc,arc)
+      ],rivet),
+      machine('shell','Signal shell',12,12,12,[
+        paint('Red',alarm,hot,alarm,hot),paint('Violet',arc,hot,arc,hot)
+      ],shell),
+      machine('bomb','Dock mine',14,14,16,[paint('Blinking lamp',iron,alarm,alarm)],bomb,2,8,6),
+      machine('gate','Storm shutter',190,26,52,[
+        paint('Locked',steel,yellow,flame),paint('Burst open',iron,rust)
+      ],gate),
+      machine('wave','Spark wave',60,16,10,[paint('Surge',amber,flame,amber,flame)],wave)
+    ];
+  })()
+
+];
+
+// Device preview, inlined from tools/stack.js for offline viewing.
+const SUN = [-0.56, -0.28, 0.78], TILT = 40;
+const rgb = c => [c >> 16 & 255, c >> 8 & 255, c & 255];
+const join = (r, g, b) => Math.max(0, Math.min(255, Math.round(r))) << 16 | Math.max(0, Math.min(255, Math.round(g))) << 8 | Math.max(0, Math.min(255, Math.round(b)));
+const scale = (c, k) => { const [r, g, b] = rgb(c); return join(r * k, g * k, b * k); };
+// Light is warm and shade is blue, so a turned face changes colour and not only brightness.
+const lit = (c, k) => { const [r, g, b] = rgb(c), d = k - 1; return k >= 1 ? join(r * (1 + d * 1.1) + d * 14, g * (1 + d) + d * 10, b * (1 + d * 0.7)) : join(r * (1 + d * 1.08), g * (1 + d), b * (1 + d * 0.78)); };
+
+// For every voxel that can be seen: which way its surface faces, and how open the space above and around it is.
+function surface(m) {
+  const { w, h, n, vox } = m, N = w * h * n, at = (x, y, z) => x >= 0 && y >= 0 && z >= 0 && x < w && y < h && z < n && vox[(z * h + y) * w + x] >= 0;
+  m.nx = new Int8Array(N); m.ny = new Int8Array(N); m.nz = new Int8Array(N); m.open = new Uint8Array(N); m.skin = new Uint8Array(N);
+  for (let z = 0; z < n; z++) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = (z * h + y) * w + x;
+    if (vox[i] < 0 || (at(x - 1, y, z) && at(x + 1, y, z) && at(x, y - 1, z) && at(x, y + 1, z) && at(x, y, z + 1))) continue;
+    let a = 0, b = 0, c = 0, shut = 0;
+    for (let k = -2; k <= 2; k++) for (let j = -2; j <= 2; j++) for (let l = -2; l <= 2; l++) if (at(x + l, y + j, z + k)) { a -= l; b -= j; c -= k; }
+    // Under an eave or between leaves it is darker: look outward for what stands over it.
+    for (let k = 1; k <= 3; k++) for (const [l, j] of [[0, 0], [k, 0], [-k, 0], [0, k], [0, -k]]) if (at(x + l * 2, y + j * 2, z + k * 3)) shut++;
+    const len = Math.hypot(a, b, c);
+    if (len < 4) { a = b = 0; c = 1; } else { a /= len; b /= len; c /= len; }
+    m.nx[i] = Math.round(a * 100); m.ny[i] = Math.round(b * 100); m.nz[i] = Math.round(c * 100);
+    m.open[i] = Math.max(0, 15 - shut); m.skin[i] = 1;
+  }
+  return m;
+}
+
+const brightness = (nx, ny, nz, open) => { const d = nx * SUN[0] + ny * SUN[1] + nz * SUN[2]; return (0.60 + 0.62 * Math.max(0, d) + 0.10 * Math.max(0, nz)) * (0.72 + 0.28 * open / 15); };
+
+// One view: colours (24 bit, -1 where there is nothing), heights in px above the ground, and the ground shadow.
+// `turn` is clockwise in radians. 0 shows the sheet as it was drawn: its bottom edge, the front, toward the viewer.
+function bake(m, turn, o = {}) {
+  const tilt = (o.tilt || TILT) * Math.PI / 180, squash = Math.sin(tilt), rise = Math.cos(tilt), { w, h, n, vox } = m;
+  const reach = Math.ceil(Math.hypot(w, h) / 2) + 2, L = reach + 3, up = Math.ceil(reach * squash + n * rise) + 3, down = Math.ceil(reach * squash) + 3;
+  const W = L * 2, H = up + down, col = new Int32Array(W * H).fill(-1), alt = new Uint8Array(W * H);
+  const c = Math.cos(turn), s = Math.sin(turn), lean = o.lean || 0;
+  const sun = [SUN[0] * c + SUN[1] * s, -SUN[0] * s + SUN[1] * c];      // the sun as the model sees it
+  const x2 = new Float64Array(W);
+  for (let z = 0; z < n; z++) {
+    const bend = Math.round(lean * (z / n) ** 1.6), oy = up - Math.round(z * rise);
+    for (let y = Math.max(0, oy - Math.ceil(reach * squash)); y <= Math.min(H - 1, oy + Math.ceil(reach * squash)); y++) {
+      const ey = (y + 0.5 - oy) / squash;
+      for (let x = 3; x < W - 3; x++) {
+        const ex = x + 0.5 - L - bend, ix = Math.floor(ex * c + ey * s + w / 2), iy = Math.floor(-ex * s + ey * c + h / 2);
+        if (ix < 0 || iy < 0 || ix >= w || iy >= h) continue;
+        const i = (z * h + iy) * w + ix, v = vox[i];
+        if (v < 0) continue;
+        const p = y * W + x;
+        alt[p] = Math.min(250, z);
+        if (m.glow.has(v)) { col[p] = v; continue; }
+        const d = (m.nx[i] * sun[0] + m.ny[i] * sun[1] + m.nz[i] * SUN[2]) / 100;
+        col[p] = lit(v, (0.60 + 0.62 * Math.max(0, d) + 0.10 * Math.max(0, m.nz[i] / 100)) * (0.72 + 0.28 * m.open[i] / 15));
+      }
+    }
+  }
+  // A dark line round the whole thing, and a thin shade where one part stands in front of another.
+  const out = col.slice(), z2 = alt.slice();
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+    const i = y * W + x;
+    if (col[i] >= 0) {
+      if (o.outline === false || m.glow.has(col[i])) continue;
+      let near = 0; for (const k of [i - 1, i + 1, i - W]) if (col[k] >= 0 && alt[k] > alt[i] + 7) near = 1;
+      if (near) out[i] = scale(col[i], 0.66);
+    } else if (o.outline !== false) {
+      let low = 999, from = -1; for (const k of [i - 1, i + 1, i - W, i + W]) if (col[k] >= 0 && alt[k] < low) { low = alt[k]; from = col[k]; }
+      if (from >= 0) { out[i] = m.glow.has(from) ? scale(from, 0.45) : scale(from, 0.34); z2[i] = low; }
+    }
+  }
+  return { W, H, left: L, up, col: out, alt: z2, squash, rise };
+}
+
+// Where the sun does not reach the ground: calls put(x, y) in ground px (not squashed) from the middle of the object.
+function cast(m, turn, put) {
+  const c = Math.cos(turn), s = Math.sin(turn), seen = new Set();
+  for (let z = 0; z < m.n; z++) for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) {
+    if (!m.skin[(z * m.h + y) * m.w + x]) continue;
+    const a = x + 0.5 - m.w / 2, b = y + 0.5 - m.h / 2, gx = Math.round(a * c - b * s - z * SUN[0] / SUN[2]), gy = Math.round(a * s + b * c - z * SUN[1] / SUN[2]), key = (gy + 999) * 4096 + gx + 999;
+    if (!seen.has(key)) { seen.add(key); put(gx, gy, z); }
+  }
+}
+
+const $ = id => document.getElementById(id), view=$('view'), ctx=view.getContext('2d');
+const {min,max}=Math;
+const state={spin:false,turn:0,animate:!window.matchMedia('(prefers-reduced-motion: reduce)').matches};
+let model,obj,models=[],fps=0,start=0,index=0;
+function setObject(index) {
+  obj=OBJECTS[index];
+  W=obj.w; H=obj.h; COUNT=obj.count; VIEW=obj.view;
+  view.width=view.height=VIEW;
+  Array.from($('objects').children).forEach((el,i)=>el.setAttribute('aria-pressed',i===index));
+  $('paints').replaceChildren();
+  obj.paints.forEach((p,i)=>{
+    const el=document.createElement('button');
+    el.className='swatch';
+    el.title=p.name; el.setAttribute('aria-label',p.name);
+    el.style.background=p.trim?'linear-gradient(135deg,rgb('+p.a+') 50%,rgb('+p.trim+') 50%)':'rgb('+p.a+')';
+    el.onclick=()=>paint(i);
+    $('paints').append(el);
+  });
+  paint(0);
+}
+function paint(i) {
+  const p=obj.paints[i], s=obj.build(p), sheet=$('sheet'), scale=obj.sheetScale;
+  $('paintLabel').textContent=p.name;
+  Array.from($('paints').children).forEach((el,j)=>el.setAttribute('aria-pressed',j===i));
+  sheet.width=s.width; sheet.height=s.height;
+  sheet.style.width=sheet.width*scale+'px'; sheet.style.height=sheet.height*scale+'px';
+  sheet.getContext('2d').putImageData(new ImageData(s.data,s.width,s.height),0,0);
+  $('ticks').style.gridTemplateColumns='repeat('+COUNT+','+(W*scale)+'px)';
+  $('ticks').replaceChildren(...Array.from({length:COUNT},(_,z)=>{
+    const d=document.createElement('div'); d.textContent=z; return d;
+  }));
+  $('sheetHint').textContent=COUNT+' slices of '+W+' × '+H+' px, from bottom to top. '+obj.note;
+  fps=s.fps||0; index=0; start=performance.now();
+  models=(s.frames||[s]).map(frame=>{
+    const vox=new Int32Array(W*H*COUNT).fill(-1);
+    for(let z=0;z<COUNT;z++) for(let y=0;y<H;y++) for(let x=0;x<W;x++){
+      const j=(y*s.width+z*W+x)*4;
+      if(frame.data[j+3]) vox[(z*H+y)*W+x]=join(frame.data[j],frame.data[j+1],frame.data[j+2]);
+    }
+    return surface({vox,w:W,h:H,n:COUNT,glow:new Set(s.emissive.map(c=>join(...c)))});
+  });
+  model=models[0];
+  $('animate').disabled=models.length===1;
+  $('animate').setAttribute('aria-pressed',state.animate);
+  render(); schedule();
+}
+function render() {
+  const t=state.turn*Math.PI/180, f=bake(model,t), night=$('night').checked;
+  const px=ctx.createImageData(VIEW,VIEW), ground=new Int32Array(VIEW*VIEW);
+  const ox=VIEW/2-4, oy=Math.round(VIEW/2+COUNT*.37);
+  for(let j=0;j<ground.length;j++) {
+    const x=j%VIEW, y=Math.floor(j/VIEW);
+    ground[j]=((x+y*2)%23===0 && (x*3+y)%5<2)?0x787472:((x*3+y*7)%13<3?0x686669:0x6d6b6c);
+  }
+  const shadow=new Set();
+  cast(model,t,(x,y)=>{ if(x+ox>=0 && x+ox<VIEW) shadow.add((oy+Math.round(y*f.squash))*VIEW+x+ox); });
+  for(const k of shadow) if(k>=0 && k<ground.length) ground[k]=lit(ground[k],.55);
+  let l=VIEW,r=0,top=VIEW,bot=0;
+  for(let y=0;y<f.H;y++) for(let x=0;x<f.W;x++){
+    const c=f.col[y*f.W+x], X=ox+x-f.left,Y=oy+y-f.up;
+    if(c<0) continue;
+    ground[Y*VIEW+X]=c;
+    l=min(l,X);r=max(r,X);top=min(top,Y);bot=max(bot,Y);
+  }
+  ground.forEach((c,j)=>{
+    const dark=night&&!model.glow.has(c), [r,g,b]=rgb(c);
+    const i=j*4;
+    px.data[i]=dark ? Math.floor(r*.30) : r;
+    px.data[i+1]=dark ? Math.floor(g*.36) : g;
+    px.data[i+2]=dark ? Math.floor(b*.52) : b;
+    px.data[i+3]=255;
+  });
+  ctx.putImageData(px,0,0);
+  $('readout').textContent=(r-l+1)+' × '+(bot-top+1)+' px';
+  $('turn').value=(Math.round(state.turn)+180)%360;
+  $('turnOut').textContent=$('turn').value+'°';
+}
+let last=0,request=0;
+function schedule() {
+  cancelAnimationFrame(request);
+  if(state.spin || (state.animate && models.length>1)) request=requestAnimationFrame(tick);
+}
+function tick(now) {
+  if(state.spin) state.turn=(state.turn+min(100,now-last)*.024)%360;
+  const next=state.animate ? Math.floor(max(0,now-start)*fps/1000)%models.length : index;
+  if(state.spin || index!==next) { index=next; model=models[index]; render(); }
+  last=now; schedule();
+}
+function setSpin(on) {
+  state.spin=on; $('spin').setAttribute('aria-pressed',on);
+  last=performance.now(); schedule();
+}
+$('animate').onclick=()=>{
+  state.animate=!state.animate;
+  $('animate').setAttribute('aria-pressed',state.animate);
+  start=performance.now()-index*1000/fps;
+  schedule();
+};
+$('spin').onclick=()=>setSpin(!state.spin);
+$('reset').onclick=()=>{setSpin(false);state.turn=0;$('night').checked=false;render();};
+$('turn').oninput=e=>{setSpin(false);state.turn=(+e.target.value+180)%360;render();};
+$('night').onchange=render;
+
+var stage = $("stage"), dragging = false, lastX = 0;
+stage.addEventListener("pointerdown", function (e) {
+  dragging = true; lastX = e.clientX; setSpin(false);
+  try { stage.setPointerCapture(e.pointerId); } catch (err) {}
+});
+stage.addEventListener("pointermove", function (e) {
+  if (!dragging) return;
+  state.turn = ((state.turn + (e.clientX - lastX) * 0.8) % 360 + 360) % 360;
+  lastX = e.clientX;
+  render();
+});
+function endDrag() { dragging = false; }
+stage.addEventListener("pointerup", endDrag);
+stage.addEventListener("pointercancel", endDrag);
+stage.addEventListener("keydown", function (e) {
+  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+  e.preventDefault();
+  setSpin(false);
+  state.turn = ((state.turn + (e.key === "ArrowRight" ? 5 : -5)) % 360 + 360) % 360;
+  render();
+});
+
+OBJECTS.forEach(function (o, i) {
+  var b = document.createElement("button");
+  b.type = "button";
+  b.id = "object-" + o.id;
+  b.textContent = o.name;
+  b.addEventListener("click", function () { setObject(i); });
+  $("objects").appendChild(b);
+});
+
+setObject(0);
+</script>
+</body>
+</html>

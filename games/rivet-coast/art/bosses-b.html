@@ -1,0 +1,1737 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rivet Coast · Harbour bosses · Sprite Stack Viewer</title>
+<style>
+/* Layout idea: a square pixel stage on the left, a narrow control rail on the right, the slice sheet as a strip underneath. */
+:root {
+  --bg: #e6e9e2;
+  --panel: #f4f6f1;
+  --ink: #1c2421;
+  --muted: #5a6660;
+  --line: #c9cfc6;
+  --accent: #1c6f8c;
+  --ground: #1a1f27;
+  --ground-line: #232a34;
+  --font-display: "Silkscreen", "Courier New", monospace;
+  --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #161b1e;
+    --panel: #1e2529;
+    --ink: #e4e9e5;
+    --muted: #93a09a;
+    --line: #323c41;
+    --accent: #62bcd9;
+    --ground: #151a21;
+    --ground-line: #1e252e;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #161b1e;
+  --panel: #1e2529;
+  --ink: #e4e9e5;
+  --muted: #93a09a;
+  --line: #323c41;
+  --accent: #62bcd9;
+  --ground: #151a21;
+  --ground-line: #1e252e;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.45;
+}
+.wrap {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 24px 16px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+header { display: flex; flex-direction: column; gap: 4px; }
+h1 {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 22px;
+  letter-spacing: 0.02em;
+  margin: 0;
+  text-wrap: balance;
+}
+header p { margin: 0; color: var(--muted); max-width: 65ch; }
+.bench {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 20px;
+  align-items: start;
+}
+@media (max-width: 760px) {
+  .bench { grid-template-columns: minmax(0, 1fr); }
+}
+.stage { position: relative; aspect-ratio: 1; background: var(--ground); border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+  touch-action: none;
+  cursor: ew-resize;
+}
+.stage canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+.stage:focus-visible, button:focus-visible, input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.readout {
+  position: absolute;
+  left: 10px;
+  bottom: 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 3px 7px;
+  pointer-events: none;
+}
+.rail {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field .top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+label, .label { font-weight: 500; }
+output {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.hint { color: var(--muted); font-size: 13px; margin: 0; }
+input[type="range"] { width: 100%; accent-color: var(--accent); margin: 0; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+button {
+  font: inherit;
+  font-weight: 500;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.check { display: flex; gap: 8px; align-items: center; }
+.check input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
+.swatch {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+}
+.swatch[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sheet {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+h2 { font-size: 15px; font-weight: 600; margin: 0; }
+.sheet-scroll { overflow-x: auto; }
+.sheet-scroll canvas {
+  display: block;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  background: var(--ground);
+  border-radius: 3px;
+}
+.ticks {
+  display: grid;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted);
+  text-align: center;
+  margin-top: 4px;
+}
+.stage canvas { image-rendering: pixelated; }
+.rail { gap: 24px; }
+.swatch { width: 40px; height: 40px; }
+h1 { font-weight: bold; }
+.row button[aria-pressed="true"]:not(.swatch) { background: var(--accent); color: var(--panel); }
+#night { width: 18px; height: 18px; accent-color: var(--accent); }
+.sheet { min-width: 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Rivet Coast · Harbour bosses</h1>
+    <p id="intro">Turn the machines to inspect their fittings. Switch paints to see battle damage and use night view to find the exposed cores.</p>
+  </header>
+
+  <div class="bench">
+    <div class="stage" id="stage" tabindex="0" role="img" aria-label="Sprite-stacked object. Drag or use the left and right arrow keys to turn it.">
+      <canvas id="view" width="64" height="64"></canvas>
+      <div class="readout" id="readout">covers 0 x 0 px</div>
+    </div>
+
+    <div class="rail">
+      <div class="field">
+        <span class="label">Object</span>
+        <div class="row" id="objects"></div>
+      </div>
+
+      <div class="field">
+        <div class="top"><label for="turn">Heading</label><output id="turnOut" for="turn">180°</output></div>
+        <input type="range" id="turn" min="0" max="359" step="1" value="180">
+        <div class="row">
+          <button type="button" id="spin" aria-pressed="false">Spin</button>
+          <button type="button" id="reset">Reset</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <div class="top"><label for="night">Night view</label><input id="night" type="checkbox" autocomplete="off"></div>
+        <p class="hint">40° camera · Front at 180° · Drag or use the arrow keys.</p>
+      </div>
+      <div class="field">
+        <span class="label" id="paintLabel">Paint</span>
+        <div class="row" id="paints"></div>
+      </div>
+    </div>
+  </div>
+
+  <section class="sheet">
+    <h2>Slice sheet</h2>
+    <p class="hint" id="sheetHint"></p>
+    <div class="sheet-scroll">
+      <canvas id="sheet" width="360" height="43"></canvas>
+      <div class="ticks" id="ticks"></div>
+    </div>
+  </section>
+</div>
+
+<script>
+//CORE-START
+var W = 12, H = 12, COUNT = 9, VIEW = 64;
+var HEIGHT = null;   // optional per-pixel height buffer (slice index + 1), filled by drawSlice for lightStack
+
+function makeSheet(w, h, count) {
+  var data = new Uint8ClampedArray(w * count * h * 4);
+  function set(z, x, y, c) {
+    if (x < 0 || y < 0 || x >= w || y >= h || z < 0 || z >= count) return;
+    var i = (y * w * count + z * w + x) * 4;
+    data[i] = c[0]; data[i + 1] = c[1]; data[i + 2] = c[2]; data[i + 3] = 255;
+  }
+  return { data: data, width: w * count, height: h, set: set };
+}
+
+// The origin is between the two central columns. x is a signed column index
+// (-1 and 0 at the centre), y runs from the back to the front, z from the road up.
+const HEAD = [255,233,163], TAIL = [232,52,44], WARM = [255,206,130], AMBER = [255,196,96];
+const IVORY = [255,231,172], ALLOY = [208,223,232], STEEL = [117,139,161],
+      TYRE = [47,46,61], RUBBER = [62,67,82], INK = [54,74,94],
+      GLASS = [49,90,123], SKY = [94,169,200], GLINT = [172,223,230],
+      GOLD = [250,164,54];
+const abs = Math.abs, max = Math.max, min = Math.min, hypot = Math.hypot;
+const between = (n,l,h) => n >= l && n <= h;
+const outer = x => x < 0 ? -1-x : x;
+
+// Rounded rectangle signed distance, measured to the centres of the edge voxels.
+function contour(u,v,u0,u1,v0,v1,r) {
+  const a = max(u0-u,u-u1)+r, b = max(v0-v,v-v1)+r;
+  return hypot(max(0,a),max(0,b)) + min(0,max(a,b)) - r;
+}
+function panel(u,v,u0,u1,v0,v1,r=1) {
+  return contour(u,v,u0,u1,v0,v1,r) < .48;
+}
+// Setback at the end of a circular fillet.
+function fillet(d,r) {
+  return d >= r ? 0 : r - Math.sqrt(max(0,d*(2*r-d)));
+}
+function studio(extra,palette=new Map()) {
+  const S = makeSheet(W,H,COUNT);
+  S.emissive = [HEAD,TAIL];
+  if (extra) S.emissive.push(extra);
+  function volume(x0,x1,y0,y1,z0,z1,material) {
+    for (let z=z0;z<=z1;z++) for (let y=y0;y<=y1;y++) for (let x=x0;x<=x1;x++) {
+      const c = material(x,y,z,outer(x));
+      if (c) S.set(z,x+W/2,y,palette.get(c) || c);
+    }
+  }
+  function body(z0,z1,material) { volume(-W/2,W/2-1,0,H-1,z0,z1,material); }
+  // Independent corner radii allow shallow pressings and domed roofs.
+  function box(x0,x1,y0,y1,z0,z1,r,c) {
+    const rx=min(r,(x1-x0)/2), ry=min(r,(y1-y0)/2), rz=min(r,(z1-z0)/2);
+    volume(x0,x1,y0,y1,z0,z1,(x,y,z,a)=>{
+      const dx=max(0,rx-min(x-x0,x1-x))/(rx+.48), dy=max(0,ry-min(y-y0,y1-y))/(ry+.48),
+            dz=max(0,rz-min(z-z0,z1-z))/(rz+.48);
+      if (dx*dx+dy*dy+dz*dz <= 1) return typeof c === 'function' ? c(x,y,z,a) : c;
+    });
+  }
+  function pair(a0,a1,...args) { box(a0,a1,...args); box(-a1-1,-a0-1,...args); }
+  return { S,body,volume,box,pair };
+}
+
+// Arch lips follow the wheel until the spring line, then drop vertically.
+// The wheel well is solid at its back. Each rubber shoulder rounds off into a dished rim.
+function runningGear(M,b,axles,r,paint) {
+  const hub = r-.5;
+  function arch(y,z) {
+    const d = min(abs(y-axles[0]),abs(y-axles[1]));
+    return hypot(d,max(0,z-hub))-r;
+  }
+  function shell(a,y,z,width,c) {
+    const d=arch(y,z);
+    if (d < 1.1 && a >= b-7) return;
+    if (d < 1.1) return RUBBER;
+    if (d < 2.95 && a >= b-3 && a < b+1) return d<1.65 ? STEEL : paint;
+    if (a < width) return c;
+  }
+  M.box(4-b,b-5,5,H-6,4,8,2,TYRE);
+  for (const yc of axles) {
+    M.pair(b-8,b,yc-r,yc+r,0,2*r-1,0,(x,y,z,a)=>{
+      const d=hypot(y-yc,z-hub), edge=a-(b-2);
+      if (d>r-.1 || (edge===1 && d>r-1.6) || (edge===2 && d>r*.29)) return;
+      if (d>r*.63) return TYRE;
+      if (edge>0 && d>r*.57) return;
+      if (d<r*.29) return edge===2 ? ALLOY : IVORY;
+      if (d<r*.43) return STEEL;
+      return ALLOY;
+    });
+  }
+  return shell;
+}
+
+function bumpers(M,b,high=8,rearPlate=true) {
+  for (const front of [false,true]) {
+    const y=front?H-5:0;
+    M.box(-b,b-1,y,y+4,high-3,high,1.6,(x,t,z,a)=>{
+      if (between(a,b-8,b-6) || z===high-3) return RUBBER;
+      return ALLOY;
+    });
+    if (front || rearPlate) M.box(-5,4,y+(front?2:0),y+(front?4:2),high-2,high+1,1,(x,t,z,a)=>
+      z===high-1 && (a===1 || a===3) ? INK : GOLD);
+  }
+}
+function mirrors(M,b,y,z,c) {
+  M.pair(b-3,W/2-2,y,y+2,z-1,z,0, RUBBER);
+  M.pair(W/2-4,W/2-1,y-1,y+2,z,z+4,1.4,(x,t,h)=>t===y-1?ALLOY:h===z?RUBBER:c);
+}
+function roundLamps(M,pitch,level,r) {
+  M.volume(-pitch-r-1,pitch+r,H-6,H-2,level-r,level+r,(x,y,z,a)=>{
+    const d=hypot(a-pitch,(z-level)*.92);
+    if (d>r+.25 || (d>r-.25 && y===H-2)) return;
+    return d<=r-1.05 ? HEAD : ALLOY;
+  });
+}
+function rearLights(M,b,lo,hi) {
+  M.pair(b-6,b-3,1,4,lo,hi,1,(x,y,z)=>z===hi?GOLD:z===lo+2?ALLOY:TAIL);
+}
+// Two streaks across blue safety glass and a narrow reflected sky band.
+function pane(u,v,width) {
+  const q = Math.floor(u+v*.72+width);
+  if (q===9 || q===10 || q===width*2+1) return GLINT;
+  if (between(q,5,8) || q===13 || between(q,2*width-2,2*width) || v===8) return SKY;
+  return GLASS;
+}
+function envelope(u,z,ink) {
+  const a=abs(u);
+  if (a>9 || z<0 || z>11) return;
+  const flap=4+a*.74;
+  if (abs(z-flap)<1.05 || (z<4 && abs(a+z-8.6)<.8)) return ink;
+  return IVORY;
+}
+
+function buildMailVan(p) {
+  const M=studio(null,new Map([[INK,TYRE]])), {box,pair,body,volume}=M, A=p.a, seam=p.seam, b=19;
+  const arch=runningGear(M,b,[15,62],7,A), enamel=p.press;
+  // Broad cheeks, a short curved scuttle, a raked screen, and a slightly
+  // narrower load box above the waist. Cut the reveals into the shell.
+  body(6,33,(x,y,z,a)=>{
+    const shoulder=fillet(33-z,4), toe=fillet(z-6,2.5);
+    const nose = z<19 ? 76-fillet(18-z,4) : 72-(z-19)*.43;
+    const back = 2+shoulder+toe;
+    const edge = b-.35-shoulder-toe-max(0,z-18)*.133;
+    const corner = fillet(min(y-back,nose-y),z<19?5:4);
+    if (y<back-.45 || y>nose+.45) return;
+    let width=edge-corner, c=A;
+    if (between(z,14,16) && y<72) { c=IVORY; if (y>4 && y<70) width+=z===16?1.2:.65; }
+    if (between(z,19,31) && y>59 && a<15 && panel(x,z,-15,14,19,31,2)) {
+      const depth=nose-y;
+      if (depth<.65) return;
+      c=pane(x,z-19,15);
+      if (z===19 || (z===20 && (between(x,-12,-4) || between(x,2,10)))) c=TYRE;
+    } else if (y<=5) {
+      if (a===0 || a===14 || z===9 || z===31) c=seam;
+      if (a===0 && y===2 && !between(z,18,29)) return;
+      if (a<14 && z>9 && z<31) {
+        if (y===2 && z<18) return;
+        c=envelope(x+.5,z-18,seam) || c;
+      }
+    } else if (a>12) {
+      if (panel(y,z,45,Math.floor(nose)-5,19,30,2)) {
+        width-=1.35;
+        c=y===59 ? RUBBER : pane(y-55,z-19,10);
+      } else if (panel(y,z,7,40,18,31,2)) {
+        width-=.55;
+        c=envelope(y-23,z-19,seam)||enamel;
+      }
+      if (y===6 || y===42 || (y===68 && z<18) || z===8) c=seam;
+      if (y===43 && z>9 && z<31) width-=1;
+    }
+    if (y>69 && z===17 && a<12) c=seam;
+    return arch(a,y,z,width,c);
+  });
+  // Pressed roof skin with rolled rain gutters, ribs and the front peak.
+  box(-18,17,2,67,31,34,3,A);
+  box(-15,14,5,64,33,35,2,A);
+  box(-14,13,63,68,31,32,1.5,A);
+  pair(17,18,6,63,31,32,1,seam);
+  pair(15,16,8,61,34,35,1,enamel);
+  for (let x=-11;x<=10;x+=5) box(x,x+1,7,55,35,36,1,enamel);
+  pair(11,13,60,65,33,34,1,ALLOY);
+  // Door furniture and sliding track.
+  pair(18,20,45,50,17,18,1,ALLOY);
+  pair(17,19,36,39,16,18,1,ALLOY);
+  pair(18,19,12,36,11,12,1,seam);
+  pair(17,19,27,51,6,7,1,STEEL);
+  pair(17,18,28,50,8,9,1,enamel);
+  pair(18,19,7,10,18,19,1,STEEL);
+  for (const z of [12,27]) pair(12,15,1,4,z,z+1,1,STEEL);
+  box(-4,3,1,4,15,16,1,ALLOY);
+  box(-5,4,1,4,10,13,1,(x,y,z,a)=>z===11 && a!==2?RUBBER:GOLD);
+  // Louvered radiator, inset vents, raised chrome bezels and bullnose bumper.
+  box(-9,8,75,77,9,15,2,(x,y,z)=>z===12 || z===15 ? STEEL : TYRE);
+  box(-7,6,76,78,14,15,1,ALLOY);
+  pair(4,12,70,73,17,18,1,(x,y,z,a)=>a%3?seam:A);
+  for (const x of [-12,2]) {
+    box(x,x+8,70,71,19,20,1,TYRE);
+    box(x+6,x+9,70,71,20,21,1,RUBBER);
+  }
+  roundLamps(M,12,12,4);
+  pair(16,18,70,73,12,13,1,GOLD);
+  rearLights(M,20,9,15);
+  bumpers(M,b,8,false);
+  mirrors(M,b,66,20,A);
+
+  // The rack is built from three crossbars under the load and a raised hoop.
+  for (const y of [9,26,43]) {
+    pair(12,15,y,y+2,33,38,1,STEEL);
+    box(-15,14,y,y+2,35,36,1,IVORY);
+  }
+  pair(14,15,8,46,38,39,1,IVORY);
+  for (const y of [8,45]) box(-15,14,y,y+1,38,39,1,IVORY);
+  const kraft=[189,112,55], string=[114,63,41];
+  function parcel(l,r,back,front,top,paper) {
+    const cx=Math.floor((l+r)/2), cy=Math.floor((back+front)/2);
+    box(l,r,back,front,36,top,1.4,(x,y,z)=>{
+      if (x===cx || y===cy) return string;
+      if (z===top && y===front-2 && x>=cx+3 && x<r) return kraft;
+      if (x===cx+1 || y===cy+1) return IVORY;
+      if (z===top && between(x,l+2,cx-1) && between(y,back+2,back+5))
+        return y===back+3 && x<cx-2 ? STEEL : ALLOY;
+      if (abs(x-r)<2 && z===top-1 && y>cy) return kraft;
+      return paper;
+    });
+    box(cx-2,cx+2,cy-2,cy+2,top,top+1,1,(x,y)=>abs(x-cx)===abs(y-cy)?string:IVORY);
+  }
+  parcel(-13,1,11,31,44,kraft);
+  parcel(3,12,13,29,42,GOLD);
+  // Bound canvas roll with coiled ends.
+  volume(-13,12,33,43,36,45,(x,y,z,a)=>{
+    const d=hypot(y-38,z-40);
+    if (d>4.55) return;
+    if (between(a,7,8)) return IVORY;
+    if (a===12 && (d<1.4 || d>3 && d<4)) return TYRE;
+    if (y===40 && z>=42 && a%3===0) return STEEL;
+    return (y===36 || y===37) && z>=42 ? SKY : GLASS;
+  });
+  box(9,12,54,57,34,37,1,RUBBER);
+  for(let z=36;z<=45;z++) {
+    const y=55-Math.floor((z-36)*.20);
+    box(10,11,y,y+1,z,z,0,z>43?ALLOY:TYRE);
+  }
+  return M.S;
+}
+
+
+// A short, high-backed hatch and a longer three-box taxi. The windshields
+// follow separate profiles so that the taxi has room for a boot lid.
+function buildTownCar(p) {return saloon(p,false);}
+function buildTaxi(p) {return saloon(p,true);}
+function saloon(p,taxi) {
+  const M=studio(taxi?AMBER:null), {box,pair,body}=M, b=18, A=p.a, trim=p.trim;
+  const rear=taxi?15:13, front=H-15, roof=taxi?29:31, post=taxi?37:32;
+  const arch=runningGear(M,b,[rear,front],7,A);
+  // Swelled front wings and rear quarters. The bonnet rolls down into the grille.
+  body(5,19,(x,y,z,a)=>{
+    const end=min(y-2,H-3-y), roll=fillet(z-5,3);
+    const wing=abs(a-12)<4 ? 1 : 0;
+    const drop=max(0,y-(H-20)), boot=max(0,(taxi?17:9)-y);
+    const deck=18+wing*.7-drop*drop*.01-boot*boot*.009-fillet(17.5-a,4);
+    if (z>deck+.4 || end<roll-.4) return;
+    const waist=fillet(19-z,3), curve=fillet(end,taxi?5:7);
+    let width=b-.5-curve-roll-waist-.75*Math.sin(Math.PI*max(0,min(1,(y-rear)/(front-rear))));
+    let c=A;
+    if (taxi && a>=15 && between(z,12,17) && y>10 && y<H-10) {
+      c=(Math.floor((y+1)/3)+Math.floor(z/3))%2 ? TYRE : IVORY;
+    }
+    if (a>=14 && (y===post || y===rear+2 || y===front-3) && z>7) {c=p.seam;width-=.6;}
+    if (z===9 && y>rear+6 && y<front-6) c=ALLOY;
+    if (a===10 && y>H-21 && z>=15 && y<H-6) c=p.seam;
+    if (a<12 && y===H-7 && z>=15) c=p.seam;
+    if (a<12 && y===(taxi?6:4) && z>12) c=p.seam;
+    return arch(a,y,z,width,c);
+  });
+  body(17,roof,(x,y,z,a)=>{
+    const h=z-17, crown=fillet(roof-z,4);
+    const back=(taxi?14:5)+h*(taxi ? .86 : .59)+crown;
+    const nose=H-18-h*(taxi?1.08:.93)-crown;
+    if (y<back-.4 || y>nose+.4) return;
+    let width=16.9-h*.217-crown-fillet(min(y-back,nose-y),4.5);
+    let c=taxi && z>=roof-3?trim:A;
+    const top=roof-4, limit=14-.15*h;
+    if (between(z,19,top)) {
+      const edge=(z===19 || z===top)?1:0;
+      if (a<limit-edge && (y>=nose-5 || y<=back+5)) {
+        if (min(nose-y,y-back)<.6) return;
+        c=pane(x,z-19,13);
+        if (z===19) c=RUBBER;
+      } else if (a>10 && y>=back+4+edge && y<=nose-4-edge) {
+        width-=1.05;
+        c=abs(y-post)<1.5 || (!taxi && y===19) ? TYRE : pane(y-(y<post?post-10:post+9),z-19,9);
+      }
+    }
+    if (z===18 && a>12 && y>back+3 && y<nose-3) { c=ALLOY;width+=.65; }
+    if (a<width) return c;
+  });
+  // Hood stampings, bright belt moulding, door pulls and foot strip.
+  pair(15,17,rear+5,rear+9,16,17,1,ALLOY);
+  pair(15,17,post+3,post+7,16,17,1,ALLOY);
+  pair(15,17,rear+8,front-8,6,7,1,RUBBER);
+  mirrors(M,b,H-25,18,A);
+  if (taxi) {
+    box(-8,7,35,42,28,30,1.5,TYRE);
+    box(-7,6,36,41,30,35,2.8,(x,y,z,a)=>{
+      if (a===6 || z===30) return STEEL;
+      if (z===35 && a>4) return;
+      return z===31 && a===3 ? TYRE : AMBER;
+    });
+    pair(9,10,23,44,28,29,1,trim);
+    box(-15,14,H-5,H-2,9,14,1.5,(x,y,z,a)=>{
+      if (a<7) return a%2 ? STEEL : RUBBER;
+      if (z===9 || z===14) return ALLOY;
+      return a>12? GOLD : HEAD;
+    });
+    box(-14,13,3,5,16,17,1,A);
+    box(-14,13,1,4,10,14,1,(x,y,z,a)=>a>7?(a===11?IVORY:TAIL):a>5?ALLOY:TYRE);
+  } else {
+    // A smoked glass tilt panel in the crown of the hatch.
+    box(-11,10,27,40,30,31,2,(x,y,z,a)=>{
+      if (a>9 || y===27 || y===40) return STEEL;
+      return pane(x,y-27,11);
+    });
+    box(-12,11,10,13,27,28,1.5,A);
+    box(-8,7,H-5,H-2,9,13,2,(x,y,z)=>z===12?ALLOY:TYRE);
+    roundLamps(M,11,12,4);
+    rearLights(M,b+1,10,17);
+    box(-6,5,1,4,12,13,1,ALLOY);
+  }
+  bumpers(M,b);
+  return M.S;
+}
+
+function buildKeiTruck(p) {
+  const M=studio(null,new Map([[INK,TYRE],[RUBBER,TYRE],[IVORY,ALLOY],[GLINT,ALLOY]])),
+        {body,volume,pair,box}=M, b=17, A=p.a, stripe=p.trim;
+  const arch=runningGear(M,b,[15,62],7,A);
+  // Exposed ladder chassis under the bed, with the cab arched over the front wheels.
+  body(6,34,(x,y,z,a)=>{
+    if (y<2 || y>74) return;
+    if (y<46) {
+      if (z>15) return;
+      const rail=z>=12, width=rail?16.9:12;
+      return arch(a,y,z,width,rail?A:TYRE);
+    }
+    const crown=fillet(34-z,4), toe=fillet(z-6,3);
+    const nose=74-(z>17 ? 2.2+(z-17)*.34 : fillet(17-z,3.5))-crown;
+    const back=46+crown;
+    let width=b-.5-toe-crown-fillet(min(y-back,nose-y),3.6)-max(0,z-18)*.055;
+    if (y<back-.35 || y>nose+.35) return;
+    let c=between(z,14,17)?stripe:A;
+    if (a<13 && z>=19 && z<=31 && (y>61 || y<51)) {
+      if (min(y-back,nose-y)<.65) return;
+      c=z===19?TYRE:pane(x,z-19,13);
+    } else if (a>=11 && panel(y,z,50,Math.floor(nose)-4,19,30,2)) {
+      width-=1.3;
+      c=y===60?RUBBER:pane(y-58,z-19,8);
+    } else if (a>12 && (y===48 || (y===66 && z<18))) c=STEEL;
+    return arch(a,y,z,width,c);
+  });
+  box(-16,15,45,68,31,35,3,A);
+  pair(14,15,48,65,34,35,1,stripe);
+  box(-13,12,65,68,31,32,1,stripe);
+  for(let x=-10;x<=10;x+=5) box(x,x+1,48,58,35,36,1,A);
+  pair(15,17,50,54,16,17,1,ALLOY);
+  mirrors(M,b,64,20,stripe);
+  box(-14,13,72,76,9,14,1.4,(x,y,z,a)=>{
+    if(a>=8) return a===13?GOLD:z===14?ALLOY:HEAD;
+    return z===10 || z===12 ? STEEL:TYRE;
+  });
+  pair(12,16,2,5,8,12,1,(x,y,z)=>z===12?GOLD:TAIL);
+  bumpers(M,b);
+
+  // Hinged drop sides, capped uprights and a separate cab guard.
+  pair(15,16,2,45,14,21,1,(x,y,z)=>z===16?stripe:A);
+  box(-16,15,2,4,14,21,1,(x,y,z)=>z===16?stripe:A);
+  for(const y of [4,22,42]) pair(15,17,y,y+2,12,21,1,(x,t,z)=>z===13 || z===20?STEEL:A);
+  pair(8,11,1,3,12,15,1,STEEL);
+  pair(13,14,43,45,19,37,1,stripe);
+  box(-15,14,43,45,35,37,1,stripe);
+  pair(11,14,42,45,36,39,1,STEEL);
+  // Slatted produce crates. End grain, mortises and two sizes of nail.
+  const wood=[183,108,54], pine=[230,164,81], grain=[136,77,47];
+  function crate(l,y,top,lid) {
+    const r=l+13, f=y+17;
+    box(l,r,y,f,16,top,1,(x,t,z)=>{
+      const dx=min(x-l,r-x), dy=min(t-y,f-t);
+      if (dx>=2 && dy>=2 && z>17) return;
+      if (dx<2 && dy<2) return z===top && dx===dy?grain:pine;
+      if (z===top) return pine;
+      if (z===top-2 && dy<2 && between(dx,5,7)) return grain;
+      if (z%4===0) return grain;
+      return z%4===1?pine:wood;
+    });
+    if (lid) {
+      box(l,r,y,f,top-1,top,1,(x,t,z)=> (t-y)%4===0?grain:wood);
+      for (const k of [l+1,r-2]) box(k,k+1,y,y+17,top,top+1,0,(x,t,z)=>t===y+1||t===f-1?STEEL:pine);
+      box(l+4,l+8,y+3,y+8,top,top+1,1,(x,t,z)=>t===y+5 && x>l+4?stripe:IVORY);
+    }
+  }
+  // A folded head and five cupped outer leaves. Spiral veins are part of
+  // the cabbage, independent of world light and vehicle heading.
+  const leaf=[58,137,65], lime=[151,206,72], vein=[213,231,121];
+  function cabbage(cx,cy,cz,r,phase) {
+    volume(cx-r-1,cx+r+1,cy-r-1,cy+r+1,cz-r,cz+r+1,(x,y,z)=>{
+      const u=(x-cx)/r, v=(y-cy)/r, h=(z-cz)/r, rho=hypot(u,v);
+      const angle=Math.atan2(v,u)+phase, fold=Math.cos(angle*5+rho*3);
+      if (hypot(rho,h*.97)<.81+.055*Math.cos(angle*3+h*3)) {
+        return Math.cos(3*angle+rho*5)>.6?vein:lime;
+      }
+      if (rho<1.02+.12*fold && h<.74+.21*fold-rho*.42 && h>rho*1.4-1.66)
+        return fold>.68?lime:leaf;
+    });
+  }
+  crate(-14,5,25,false); crate(0,5,28,true);
+  crate(-14,24,27,false); crate(0,24,24,false);
+  cabbage(-8,9,25,5,1); cabbage(-7,17,25,6,3);
+  cabbage(-8,29,28,6,4); cabbage(-6,37,28,5,2);
+  cabbage(7,28,25,5,0); cabbage(7,36,25,6,3);
+  return M.S;
+}
+
+function buildBus(p) {
+  const M=studio(WARM), {body,pair,box}=M, b=23, red=p.trim, cream=p.a;
+  const arch=runningGear(M,b,[24,92],9,red);
+  // Sash windows above a continuous belt. The kerb side has two
+  // double folding doors with deep footwells and steel steps.
+  const bays=[7,20,33,46,59,72,85,98];
+  function folding(x,y) {
+    return x<0 && (between(y,32,45) || between(y,98,111));
+  }
+  body(6,48,(x,y,z,a)=>{
+    const top=fillet(48-z,7), bottom=fillet(z-6,3.5);
+    const back=2+bottom+top, front=115-top-bottom-max(0,z-24)*.105;
+    const end=min(y-back,front-y);
+    if (end<-.42) return;
+    const corner=fillet(end,8.5);
+    let width=b-.5-top-bottom-corner-max(0,z-22)*.053;
+    let c=z<22?red:cream;
+    if (between(z,18,19)) c=cream;
+    if (between(z,22,23)) {width+=.88;c=ALLOY;}
+    if (between(z,41,42)) c=red;
+    if (a>=16 && y>6 && y<112) {
+      const door=folding(x,y);
+      if (door && z<40) {
+        const t=(y-(y<50?32:98))%7;
+        width-=t===0?1.8:1;
+        c=t===0 ? RUBBER : cream;
+        if (between(t,1,5) && (between(z,24,38) || between(z,12,20))) c=z<24?GLASS:WARM;
+        if (z<10) c=STEEL;
+      } else if (between(z,25,39)) {
+        const bay=Math.floor((y-7)/13), u=y-bays[bay];
+        if (panel(u,z,0,10,25,39,2)) {
+          width-=1.55;
+          const curtain=(u<2 || u>8) && (z>35 || z<29) && bay%3!==1;
+          c=curtain?GOLD:WARM;
+          if (z===35) {width+=.9;c=STEEL;}
+          if (z<=27 && (u<4 || (bay%2===0 && u>6))) c=INK;
+          if (bay===2 || bay===5 || (bay===6 && x>0)) {
+            const head=bay===5 ? 6 : 4;
+            if (hypot(u-head,z-30)<2.2 || (z<29 && abs(u-head)<3)) c=INK;
+          }
+          if (z===39) c=GOLD;
+        }
+      } else if (z<18 && y>34 && y<81) {
+        if (y===36 || y===56 || y===78 || z===9) c=p.seam;
+        if (between(z,13,14) && (between(y,45,48) || between(y,65,68))) c=STEEL;
+      }
+      if (!door && z<16 && between(y,7,15) && z%3===0) {width-=1;c=TYRE;}
+    }
+    if (y>106 && a<18 && panel(x,z,-18,17,23,39,3)) {
+      if (front-y<1 && a>0) return;
+      c=a===0?cream:pane(x,z-23,16);
+      if (z===23 || (z===25 && a>4 && a<14)) c=TYRE;
+    }
+    if (y<11 && panel(x,z,-17,16,25,38,3)) {
+      if (y-back<1 && a>0) return;
+      c=a===0 || z===35?STEEL:WARM;
+      if (z===25 && a>4) c=INK;
+    }
+    if (y<7 && z>=11 && z<=17 && a<13 && z%3===1) c=p.seam;
+    return arch(a,y,z,width,c);
+  });
+  // Rounded barrel roof, rain rails, two pressed hatches and a louvered fan cowl.
+  body(41,49,(x,y,z,a)=>{
+    const side=fillet(22-a,8), end=fillet(min(y-2,113-y),9);
+    if (a>22 || y<2 || y>113 || z>49-side-end+.45) return;
+    if (contour(x,y,-23,22,2,113,9)>.2) return;
+    return z===41?red:cream;
+  });
+  pair(21,22,10,105,41,42,1,red);
+  pair(15,16,12,102,46,49,1,cream);
+  for (const y of [9,34,57,78,102]) pair(16,18,y,y+2,46,48,1,STEEL);
+  for(const y of [40,81]) {
+    box(-11,10,y,y+14,48,50,2,STEEL);
+    box(-10,9,y+1,y+13,50,51,2,cream);
+    pair(7,8,y+4,y+10,51,52,1,STEEL);
+    box(-6,5,y+4,y+10,51,52,1,(x,t,z,a)=>t===y+10?STEEL:ALLOY);
+  }
+  box(-13,12,10,32,48,52,3,(x,y,z,a)=>z===49?red:cream);
+  for (let y=14;y<=27;y+=3) box(-9,8,y,y+1,52,53,1,STEEL);
+  for(let x=-10;x<=10;x+=5) box(x,x+1,59,76,49,50,1,cream);
+  // Destination blinds and wraparound front apron.
+  box(-12,11,110,114,39,46,2,(x,y,z,a)=>{
+    if(z===46 || z===39 || a>10) return red;
+    if(between(z,41,44) && (between(x,-8,-6) || between(x,-3,7) && z!==42)) return WARM;
+    return INK;
+  });
+  box(-10,9,112,116,11,17,2,(x,y,z,a)=>z%2===0?STEEL:TYRE);
+  pair(11,18,111,115,11,19,2,cream);
+  roundLamps(M,14,15,4);
+  rearLights(M,22,11,19);
+  pair(11,17,1,4,40,42,1,red);
+  pair(16,18,5,8,42,45,1,GOLD);
+  box(-6,5,1,3,19,22,1,INK);
+  mirrors(M,b,108,28,red);
+  bumpers(M,b,10);
+  for(const y of [32,98]) {
+    box(-24,-18,y,y+13,5,8,1,(x,t,z)=>z===8?ALLOY:TYRE);
+    if (y===98) box(-23,-17,110,114,6,9,1.8,ALLOY);
+    box(-23,-20,y+6,y+7,11,38,1,RUBBER);
+  }
+  return M.S;
+}
+// Records how far each slice's pixels reach from the slice centre, so drawSlice can skip the empty space around them.
+function measureSheet(sheet, w, h, count) {
+  var hw = Math.floor(w / 2), hh = Math.floor(h / 2), rad = new Uint16Array(count);
+  for (var z = 0; z < count; z++) {
+    var m = 0;
+    for (var y = 0; y < h; y++) for (var x = 0; x < w; x++) {
+      if (!sheet.data[(y * sheet.width + z * w + x) * 4 + 3]) continue;
+      var dx = Math.max(Math.abs(x - hw), Math.abs(x + 1 - hw)), dy = Math.max(Math.abs(y - hh), Math.abs(y + 1 - hh));
+      if (dx * dx + dy * dy > m) m = dx * dx + dy * dy;
+    }
+    rad[z] = m ? Math.ceil(Math.sqrt(m)) + 1 : 0;
+  }
+  sheet.rad = rad;
+  return sheet;
+}
+
+// Draws one slice into buf (VIEW x VIEW RGBA) with nearest neighbor sampling.
+// transform = translate(pos) * translate(0, -lift) * scale(1, squash) * rotate(turn)
+function drawSlice(buf, sheet, z, px, py, turn, squash, lift, flat) {
+  var cos = Math.cos(turn), sin = Math.sin(turn);
+  var hw = Math.floor(W / 2), hh = Math.floor(H / 2);
+  var R = sheet.rad ? sheet.rad[z] : Math.ceil(Math.sqrt(W * W + H * H) / 2) + 1;
+  var cy = py - lift, data = sheet.data, sw = sheet.width;   // locals: the loop must not look these up per pixel
+  var y0 = Math.max(0, Math.floor(cy - R * squash)), y1 = Math.min(VIEW - 1, Math.ceil(cy + R * squash));
+  var x0 = Math.max(0, Math.floor(px - R)), x1 = Math.min(VIEW - 1, Math.ceil(px + R));
+  for (var y = y0; y <= y1; y++) {
+    var ey = (y + 0.5 - cy) / squash;
+    for (var x = x0; x <= x1; x++) {
+      var ex = x + 0.5 - px;
+      var sx = Math.floor(ex * cos + ey * sin + hw);
+      var sy = Math.floor(-ex * sin + ey * cos + hh);
+      if (sx < 0 || sy < 0 || sx >= W || sy >= H) continue;
+      var si = (sy * sw + z * W + sx) * 4;
+      if (data[si + 3] === 0) continue;
+      var di = (y * VIEW + x) * 4;
+      if (flat) {
+        if (buf[di + 3] === 0) { buf[di] = flat[0]; buf[di + 1] = flat[1]; buf[di + 2] = flat[2]; buf[di + 3] = flat[3]; }
+      } else {
+        buf[di] = data[si]; buf[di + 1] = data[si + 1]; buf[di + 2] = data[si + 2]; buf[di + 3] = 255;
+        if (HEIGHT) HEIGHT[y * VIEW + x] = z + 1;
+      }
+    }
+  }
+}
+
+// Static-stack interface for tools/export.js and its reference renders.
+function prepareSheet(s, w, h, count) {
+  return measureSheet(s, w, h, count);
+}
+function frameOf(s) { return s; }
+function blinkStack() {}
+function drawStack(buf, sheet, px, py, turn, squash, spacing) {
+  for (let z=0;z<COUNT;z++) {
+    drawSlice(buf, sheet, z, px, py, turn, squash, Math.round(z*spacing), null);
+  }
+}
+
+function outlineStack(buf, c) {
+  var mark = [];
+  for (var y = 0; y < VIEW; y++) for (var x = 0; x < VIEW; x++) {
+    var i = (y * VIEW + x) * 4;
+    if (buf[i + 3] === 255) continue;
+    if ((x > 0 && buf[i - 4 + 3] === 255) || (x < VIEW - 1 && buf[i + 4 + 3] === 255) ||
+        (y > 0 && buf[i - VIEW * 4 + 3] === 255) || (y < VIEW - 1 && buf[i + VIEW * 4 + 3] === 255)) mark.push(i);
+  }
+  for (var k = 0; k < mark.length; k++) {
+    var j = mark[k];
+    buf[j] = c[0]; buf[j + 1] = c[1]; buf[j + 2] = c[2]; buf[j + 3] = 254;
+  }
+}
+// Lighting pass, run on the finished frame. height holds slice index + 1 for every drawn pixel, 0 where empty.
+// The light comes from compass angle lightDeg in screen space (0 = top of the screen, 90 = right).
+// Tops stay at full brightness. Walls get brighter when the light is in front and darker when it is behind.
+// A pixel with something taller between it and the light is shaded; an edge that drops off toward the light is lit.
+// Colours listed in sheet.emissive stay full bright and spill a soft halo onto the hull and the ground.
+// k scales the sampling distances and the halo for higher resolution sheets (1 for small objects, 2 for the gunship).
+function lightStack(buf, height, sheet, lightDeg, k) {
+  k = k || 1;
+  var a = lightDeg * Math.PI / 180, lx = Math.sin(a), ly = -Math.cos(a);
+  var sx = lx > 0.2 ? 1 : lx < -0.2 ? -1 : 0, wx = Math.abs(lx);
+  var em = sheet.emSet;
+  if (!em) {
+    em = sheet.emSet = {};
+    (sheet.emissive || []).forEach(function (c) {
+      var t = new Uint8ClampedArray(3); t[0] = c[0]; t[1] = c[1]; t[2] = c[2];
+      em[t[0] << 16 | t[1] << 8 | t[2]] = 1;
+    });
+  }
+  function hAt(x, y) { return (x < 0 || y < 0 || x >= VIEW || y >= VIEW) ? 0 : height[y * VIEW + x]; }
+  var acc = new Float32Array(VIEW * VIEW * 3), lamps = [];
+  var x, y, p, i;
+  for (y = 0; y < VIEW; y++) for (x = 0; x < VIEW; x++) {
+    p = y * VIEW + x; i = p * 4;
+    if (buf[i + 3] !== 255) continue;
+    if (em[buf[i] << 16 | buf[i + 1] << 8 | buf[i + 2]]) { lamps.push(p); continue; }
+    var h = height[p], f = 1;
+    if (hAt(x, y - 1) > h) f = 0.82 + 0.3 * ly;                        // wall: lit from the front, dim from behind
+    if (sx !== 0) {
+      var toward = hAt(x + sx * 2 * k, y), away = hAt(x - sx * 2 * k, y);
+      if (toward >= h + 2 * k) f *= 1 - 0.38 * wx;                     // in the shade of something taller
+      else if (toward < h - k) f *= 1 + 0.28 * wx;                     // edge facing the light
+      if (away < h - k && toward >= h - k) f *= 1 - 0.16 * wx;         // edge facing away
+    }
+    if (ly < -0.2 && hAt(x, y - 3 * k) > h + 4 * k) f *= 1 + 0.3 * ly; // cast shadow from a taller part behind
+    if (ly > 0.2 && hAt(x, y + 3 * k) > h + k) f *= 1 - 0.3 * ly;      // or from one in front
+    f *= 0.92;
+    buf[i] = buf[i] * f * 0.95; buf[i + 1] = buf[i + 1] * f; buf[i + 2] = Math.min(255, buf[i + 2] * f * 1.06);
+  }
+  // halo: each lamp pixel adds a little of its colour to everything within about 4 px
+  var R = 4 * k, RR = R + 0.3, gain = 0.085 / (k * k);
+  for (var n = 0; n < lamps.length; n++) {
+    p = lamps[n]; i = p * 4;
+    var px = p % VIEW, py = (p - px) / VIEW, r = buf[i], g = buf[i + 1], b = buf[i + 2];
+    for (var dy = -R; dy <= R; dy++) for (var dx = -R; dx <= R; dx++) {
+      var d = Math.sqrt(dx * dx + dy * dy);
+      if (d > RR || d === 0) continue;
+      var qx = px + dx, qy = py + dy;
+      if (qx < 0 || qy < 0 || qx >= VIEW || qy >= VIEW) continue;
+      var w = (1 - d / RR); w = w * w * gain;
+      var q = (qy * VIEW + qx) * 3;
+      acc[q] += r * w; acc[q + 1] += g * w; acc[q + 2] += b * w;
+    }
+  }
+  for (p = 0; p < VIEW * VIEW; p++) {
+    var m = Math.max(acc[p * 3], acc[p * 3 + 1], acc[p * 3 + 2]);
+    if (m < 3) continue;
+    i = p * 4;
+    if (buf[i + 3] >= 254) {                                           // hull or outline: add the light
+      if (buf[i + 3] === 255 && em[buf[i] << 16 | buf[i + 1] << 8 | buf[i + 2]]) continue;
+      buf[i] = Math.min(255, buf[i] + acc[p * 3]); buf[i + 1] = Math.min(255, buf[i + 1] + acc[p * 3 + 1]);
+      buf[i + 2] = Math.min(255, buf[i + 2] + acc[p * 3 + 2]);
+    } else if (buf[i + 3] === 0) {                                     // empty: a translucent glow over the ground
+      buf[i] = acc[p * 3] / m * 255; buf[i + 1] = acc[p * 3 + 1] / m * 255; buf[i + 2] = acc[p * 3 + 2] / m * 255;
+      buf[i + 3] = Math.min(170, m * 1.5);
+    }
+  }
+}
+//CORE-END
+
+var OBJECTS = [
+  ...(() => {
+    // All dimensions below are in full-size voxels. Hardware is shared between
+    // each machine and its satellite. Only the contacts, fires and arcs emit light.
+    const colour = hex => [hex >> 16, (hex >> 8) & 255, hex & 255];
+    const [iron, steel, zinc, chrome, cream, buff, petrol, teal, yellow, ochre,
+           rust, copper, brick, red, brass, gold, dark, moss, snow, ice] =
+      [0x2f3d4c,0x4a5d6e,0x748998,0xa9bcc4,0xefe3c4,0xcdbb92,0x1f6f78,0x2f9a98,0xf2b632,0xc98a1e,
+       0x8c4326,0xb8622f,0xa8342e,0xd4503c,0xb98a3a,0xe2bd62,0x1a2029,0x55703a,0xe9f1f5,0xbfd3e0].map(colour);
+    const [fire, amber, ember, cyan, lime, white] =
+      [0xffe9a8,0xffb347,0xff6a2b,0x5ff0ff,0xb6ff5a,0xfff8e0].map(colour);
+    const {sin,cos,PI,atan2} = Math, tau=PI*2, sides=[-1,1];
+    const clamp = (v,a,b) => min(b,max(a,v));
+    const mod = (x,n) => x-n*Math.floor(x/n);
+    const ring = (n,r,phase,fn) => {
+      for (let i=0;i<n;i++) {
+        const a=phase+tau*i/n;
+        fn(r*cos(a),r*sin(a),i);
+      }
+    };
+
+    // Coordinates are centred on the pivot, with z=0 at the bottom of the
+    // lowest slice. A local work plane tips dials and castings up towards the
+    // player. In that plane +y runs along the shaft and +z up the face.
+    function foundry(...lights) {
+      const sheet=makeSheet(W,H,COUNT);
+      sheet.emissive=lights;
+      function plane(X=0,Y=0,Z=0,degrees=0) {
+        const c=cos(degrees*PI/180), s=sin(degrees*PI/180);
+        // No return leaves the previous casting in place. A null material cuts it away.
+        function volume(x0,x1,y0,y1,z0,z1,material) {
+          const left=max(0,Math.floor(W/2+X+x0)), right=min(W,Math.ceil(W/2+X+x1));
+          const back=max(0,Math.floor(H/2+Y+c*y0-s*z1)), front=min(H,Math.ceil(H/2+Y+c*y1-s*z0));
+          const lo=max(0,Math.floor(Z+s*y0+c*z0)), hi=min(COUNT,Math.ceil(Z+s*y1+c*z1));
+          for(let k=lo;k<hi;k++) for(let j=back;j<front;j++) {
+            const dy=j+.5-H/2-Y, dz=k+.5-Z, y=c*dy+s*dz, z=c*dz-s*dy;
+            if(y<y0 || y>y1 || z<z0 || z>z1) continue;
+            for(let i=left;i<right;i++) {
+              const x=i+.5-W/2-X;
+              if(x<x0 || x>x1) continue;
+              const m=material(x,y,z,abs(x));
+              if(m) sheet.set(k,i,j,m);
+              else if(m===null) sheet.data[(j*sheet.width+k*W+i)*4+3]=0;
+            }
+          }
+        }
+        function box(x,y,z,w,d,h,r,m) {
+          const a=w/2,b=d/2,f=h/2;
+          volume(x-a,x+a,y-b,y+b,z-f,z+f,(u,v,t)=>{
+            const i=max(0,abs(u-x)-max(0,a-r))/min(a,r||1),
+                  j=max(0,abs(v-y)-max(0,b-r))/min(b,r||1),
+                  k=max(0,abs(t-z)-max(0,f-r))/min(f,r||1);
+            if(i*i+j*j+k*k<=1) return typeof m==='function'?m(u,v,t):m;
+          });
+        }
+        function oval(x,y,z,a,b,f,m) {
+          volume(x-a,x+a,y-b,y+b,z-f,z+f,(u,v,t)=>{
+            if(((u-x)/a)**2+((v-y)/b)**2+((t-z)/f)**2<=1)
+              return typeof m==='function'?m(u,v,t):m;
+          });
+        }
+        function ball(x,y,z,r,m) { oval(x,y,z,r,r,r,m); }
+        // Turn a profile about a vertical spindle or a forward axle.
+        function lathe(x,y,lo,hi,r,m) {
+          volume(x-r,x+r,y-r,y+r,lo,hi,(u,v,z)=>{
+            const a=hypot(u-x,v-y);
+            if(a<=r) return typeof m==='function'?m(a,z,u-x,v-y):m;
+          });
+        }
+        function wheel(x,z,back,front,r,m) {
+          volume(x-r,x+r,back,front,z-r,z+r,(u,y,v)=>{
+            const a=hypot(u-x,v-z);
+            if(a<=r) return typeof m==='function'?m(a,y,u-x,v-z):m;
+          });
+        }
+        // Rounded elbows on one continuous pipe. Using the closest point on
+        // each segment keeps oblique runs the same gauge as vertical ones.
+        function pipe(r,m,...path) {
+          for(let i=1;i<path.length;i++) {
+            const [x,y,z]=path[i-1],[u,v,w]=path[i], a=u-x,b=v-y,f=w-z;
+            const l=a*a+b*b+f*f || 1;
+            volume(min(x,u)-r,max(x,u)+r,min(y,v)-r,max(y,v)+r,min(z,w)-r,max(z,w)+r,(p,q,t)=>{
+              const k=clamp(((p-x)*a+(q-y)*b+(t-z)*f)/l,0,1);
+              if((p-x-a*k)**2+(q-y-b*k)**2+(t-z-f*k)**2<=r*r) return m;
+            });
+          }
+        }
+        return {volume,box,oval,ball,lathe,wheel,pipe};
+      }
+      return {sheet,plane,...plane()};
+    }
+
+    // Flared, glazed rain sheds are threaded over a brass tie rod.
+    function insulator(M,x,y,z,r,n,broken=false) {
+      const pitch=r*.95, top=z+pitch*n;
+      M.lathe(x,y,z-2,top+3,r*.48,brass);
+      for(let i=0;i<n;i++) {
+        const h=z+pitch*i;
+        M.lathe(x,y,h,h+pitch-1.15,r,(a,t)=>{
+          if(broken && i===n-1 && a>r*.5) return;
+          if(a<=r-max(0,t-h-1.5)*1.1) return t<h+1.35?buff:cream;
+        });
+      }
+      M.lathe(x,y,top,top+3,r*.6,copper);
+      return top+3;
+    }
+
+    function coil(p) {
+      const hit=p.hit, M=foundry(cyan,...(hit?[amber]:[]));
+      const {box,oval,ball,pipe,lathe}=M;
+      // The middle bushing rises behind the winding. The outer two ride
+      // outrigger terminals, leaving air between their porcelain skirts.
+      for(const s of [-1,0,1]) {
+        const x=s*40, y=s?-4:-14, h=s?63:79, broken=hit && s===-1;
+        pipe(2.3,steel,[s*21,-5,47],[x,y,h-7],[x,y,h+2]);
+        lathe(x,y,h-4,h+1,5.8,steel);
+        const top=insulator(M,x,y,h,6,broken?2:3,broken);
+        if(!broken) {
+          ball(x,y,top+3,4.2,copper);
+          oval(x-1,y,top+5.7,3.8,3.7,2.1,snow);
+        } else {
+          pipe(1.25,cyan,[x,y,top],[x-4,y,top+6],[x+1,y,top+8],[x-2,y,top+14]);
+        }
+      }
+      // Transformer tank and folded oil coolers.
+      M.volume(-34,34,-8,23,0,51,(x,y,z,a)=>{
+        const edge=33-max(0,15-z)*.87-max(0,z-37)*.45;
+        const rib=Math.floor((a-20)/4.5);
+        const front=21-.32*z-max(0,rib)*1.6;
+        if(a>edge || y<-7+max(0,a-18)*.47 || y>front) return;
+        if(z<6) return a>16?iron:steel;
+        if(y<-5 && a<16) {
+          if(abs(z-11)<1 || abs(z-43)<1 || abs(a-14)<1) return steel;
+          if(a>10 && (abs(z-14)<1.2 || abs(z-40)<1.2)) return brass;
+          if(z>16 && z<37 && a<10 && mod(z,5)<2) return iron;
+        }
+        if(rib<0) return petrol;
+        if(hit && x>23 && z>28 && z<42 && y>front-4)
+          return y<front-2 ? (mod(z,5)<2?copper:dark) : undefined;
+        const gap=mod(a-20,4.5)<1.5;
+        if(gap && y>front-1.5) return;
+        if(y<0 && (abs(z-15)<2 || abs(z-41)<2)) return copper;
+        return gap?iron:rib===2?chrome:teal;
+      });
+      box(0,0,50,60,18,6,3,steel);
+      box(0,0,54,58,18,4,2,ice);
+      for(const [x,y,w,h] of [[-20,0,10,4],[0,-2,21,4],[20,-1,10,4],[-12,3,14,4],[14,3,13,4]])
+        if(!hit || x<10) oval(x,y,55,w,7,h,snow);
+      for(const x of [-27,-24,19,22,26]) {
+        const l=x===-24 || x===22?7:4;
+        oval(x,8,53,1.7,2,l,ice);
+      }
+      // Two analogue meters and a clenched slotted jaw.
+      const F=M.plane(0,10,31,23);
+      F.box(0,2,-15,36,10,17,4,zinc);
+      F.box(0,6,-15,32,4,14,2,(x,y,z)=>{
+        if(hit && x>2 && x<11 && z>-20 && z<-10) return mod(z,4)<2?copper:dark;
+        return dark;
+      });
+      for(let i=-3;i<=3;i++) {
+        if(hit && (i===1 || i===2)) continue;
+        F.box(4*i,8,-15,2.2,3,12,1,chrome);
+      }
+      for(const s of sides) {
+        const x=s*13, cracked=hit && s>0;
+        F.wheel(x,4,-7,9,12,(r,d,u,v)=>{
+          if(r>11 && d>7) return;
+          if(d<5) return iron;
+          if(r>8.8) return r>10.6?brass:gold;
+          if(d>7.6) return;
+          if(cracked && u>v-2) return mod(u+v,5)<2?copper:dark;
+          if(r>6 && v>-4 && abs(sin(atan2(v,u)*7))<.45) return iron;
+          return cream;
+        });
+        F.pipe(1.45,cracked?amber:red,[x-s,8,1],[x+s*5.2,8.6,8]);
+        F.ball(x-s,8.6,1.8,2.6,dark);
+        F.pipe(2.3,petrol,[x-s*9,9,7],[x+s*8,9,14]);
+        F.pipe(1.3,chrome,[x-s*8,10,8],[x+s*8,10,15]);
+      }
+      // Copper turns stand proud of the energized bobbin. A spiral terminates
+      // at the live contact on top, visible even over the rear bushing.
+      lathe(0,0,56,75,14,(r,z)=>{
+        if(z<59) return brass;
+        const t=mod(z-59,5.4);
+        if(r<=11.7) return cyan;
+        if(t<3.3 && r<14-abs(t-1.6)*.55) return copper;
+      });
+      lathe(0,0,75,78,14,(r,z,x,y)=>{
+        if(hit && x<-4 && y>3) return mod(x-y,5)<2?cyan:rust;
+        if(r<4 || mod(r-atan2(y,x)*3/PI,6)<3) return cyan;
+        return copper;
+      });
+      if(hit) {
+        M.oval(28,8,43,10,8,10,null);
+        pipe(1.6,copper,[31,4,33],[28,9,40],[22,8,43],[23,8,49]);
+        pipe(1.15,cyan,[23,8,49],[28,10,52],[26,10,55],[34,9,58]);
+        F.pipe(1.2,amber,[2,9,-20],[6,9,-14],[5,9,-10],[11,10,-7]);
+      }
+      return M.sheet;
+    }
+
+    function node(p) {
+      const dead=p.hit, M=foundry(...(dead?[]:[cyan]));
+      M.lathe(0,0,0,14,16,(r,z)=>{
+        if(r>16-max(0,z-5)*.8) return;
+        return z<3?iron:z<6?zinc:z<11?teal:brass;
+      });
+      ring(6,12,0,(x,y)=>M.lathe(x,y,6,11,2,chrome));
+      const top=insulator(M,0,0,14,9,3,dead);
+      M.lathe(0,0,top-1,top+3,7,brass);
+      M.ball(0,0,top+8,8.8,(x,y,z)=>{
+        if(dead) return abs(x-2*sin(z*.5))<1.5?dark:copper;
+        return abs(z-top-8)<1.5 || (abs(x)<1.4 && z<top+13)?copper:cyan;
+      });
+      if(dead) {
+        M.oval(5,2,top+14,6,7,6,null);
+        M.pipe(1,iron,[-6,5,top+9],[-4,8,top+5],[1,9,top+3]);
+      } else {
+        M.lathe(0,0,top+15,top+17,3.2,brass);
+      }
+      return M.sheet;
+    }
+
+    // The first vertebra disappears into a bell-shaped pump volute. The
+    // axis of the forward flange kicks up so the player sees into the bore.
+    function eel(p) {
+      const hit=p.hit, M=foundry(lime,white,...(hit?[amber]:[]));
+      M.wheel(0,21,-36,-13,20,(r,y)=>{
+        if(y<-33) return r<13?iron:undefined;
+        if(y<-28) return r<17?brass:undefined;
+        return r<16.6?steel:undefined;
+      });
+      M.oval(0,-6,25,29,28,25,(x,y,z)=>{
+        if(hit && x>10 && y<-3 && z>35) return mod(y-z,7)<3?rust:iron;
+        if(hit && z>43 && x<8 && abs(x+5*sin(y*.38))<1.55) return copper;
+        if(y<-16 && abs(y+23)<1.5) return brass;
+        return z<13?buff:y<-18?petrol:teal;
+      });
+      const F=M.plane(0,18,24,33);
+      // A thick bronze flange with a rolled inner lip, seven swept vanes
+      // and a luminous throat. The vanes lift towards the cutting edge.
+      F.wheel(0,0,-18,15,26,(a,y,x,z)=>{
+        const angle=atan2(z,x), blade=mod(angle*7/tau+.047*a,1);
+        const torn=hit && x>6 && z>-12 && z<max(5,x*.34);
+        if(y<5) {
+          if(a>24 && y<1) return;
+          return y<0?petrol:y<3?iron:brass;
+        }
+        if(torn && a>12 && y>8) return y>10?undefined:mod(a+z,6)<2?copper:iron;
+        if(a>=20) {
+          if(y>13 && (a>25 || a<21)) return;
+          return a>=24.7?copper:a>21?gold:chrome;
+        }
+        if(a<8.5) {
+          if(y>9) return;
+          if(a<3.5+.5*sin(angle*3)) return white;
+          return a>7.1?petrol:lime;
+        }
+        if(y<7) return dark;
+        if(hit && x>0 && z<6) return;
+        if(blade<.54 && y<9+5*blade+.10*(a-8)) return blade>.29?chrome:zinc;
+      });
+      ring(10,22.9,PI/10,(x,z)=>{
+        if(!hit || x<6 || abs(z)>12) F.ball(x,15,z,1.7,iron);
+      });
+      for(const s of sides) {
+        // Cast side fins, each protected by a double brass gill.
+        M.volume(-40,40,-27,9,14,40,(x,y,z,a)=>{
+          if(s*x<23 || y<-1.7*(a-24)-2 || y>8-(a-24)*1.8) return;
+          const h=11-(a-23)*.53;
+          if(abs(z-26-(a-24)*.37)>h) return;
+          if(hit && x<-32) return;
+          return a<30?brass:z>34?ochre:z>27?red:brick;
+        });
+        for(let j=0;j<2;j++) {
+          const x=s*(29+j*2);
+          M.pipe(1.8,gold,[x,-7-j*6,34],[x+2*s,-2-j*6,27],[x,2-j*6,20]);
+        }
+        const x=s*17, cracked=hit && s===1;
+        M.oval(x,1,46,13,14,13,petrol);
+        const eye=M.plane(x,7,49,36);
+        eye.wheel(0,0,-9,11,11,(a,y,u,v)=>{
+          if(a>10 && y>9) return;
+          if(a>8.5) return y>6?gold:brass;
+          if(y>9.5) return;
+          if(cracked && (v>u*.4 || abs(v+u)<1.4)) return dark;
+          if(a>7.4) return brass;
+          return cream;
+        });
+        eye.oval(-s*1.8,10,-.3,4.4,2,5.8,dark);
+        if(!cracked) eye.ball(-s*1.8-1.5,11.6,2.6,1.6,snow);
+        else eye.pipe(1,amber,[-5,11,2],[-1,12,0],[1,12,3],[5,11,2]);
+        eye.pipe(2.1,petrol,[-s*8,9,4],[s*5,9,9],[s*9,8,7]);
+      }
+      // Tufts caught under the left hatch, with a strand down its cheek.
+      for(const [x,y,z,r] of [[-21,-6,55,5],[-16,-7,57,4],[-24,-2,54,4],[-26,1,52,3],
+                                [8,-16,43,4],[13,-17,42,3],[1,-25,40,3]])
+        M.oval(x,y,z,r,r+1,r*.8,moss);
+      M.pipe(1.6,moss,[-25,-3,53],[-29,1,46],[-28,4,40]);
+      if(hit) {
+        F.pipe(1.5,copper,[24,10,7],[21,12,1],[26,12,-4],[23,11,-9]);
+        F.pipe(1.1,amber,[21,12,1],[26,14,3],[27,13,0],[32,13,6]);
+        M.oval(24,-9,38,8,10,7,null);
+        M.pipe(2,rust,[26,-12,30],[22,-7,37],[24,-12,42]);
+      }
+      return M.sheet;
+    }
+
+    function link() {
+      const M=foundry();
+      // The ends telescope into adjacent links under the brass cuff.
+      M.wheel(0,17,-21,21,18,(r,y)=>{
+        if(abs(y)>17) {
+          if(r>11 || (r<8 && abs(y)>19)) return;
+          return r<8?dark:steel;
+        }
+        if(between(y,6,14)) return abs(y-10)>2.7?brass:gold;
+        const q=mod(y+17,7);
+        if(r<15.1) return dark;
+        if(hypot((q-3.5)*.8,r-14.7)<2.3) return q<4.8?teal:steel;
+      });
+      ring(8,17.8,PI/8,(x,z)=>M.ball(x,10,z+17,1.7,iron));
+      M.volume(-4,4,-21,6,30,46,(x,y,z,a)=>{
+        const foot=(z-30)/16;
+        if(y>5-foot*20 || y<-13-foot*8 || a>4-2.2*foot) return;
+        return z>42?gold:y>1-foot*20?copper:red;
+      });
+      for(const s of sides) {
+        M.oval(s*16,-3,18,4,6,6,brass);
+        M.oval(s*19,-3,18,2,3.5,3.5,(x,y,z)=>abs(y+3)<1?iron:chrome);
+      }
+      return M.sheet;
+    }
+
+    function stamper(p) {
+      const hit=p.hit, M=foundry(fire,amber,ember,cyan);
+      const F=M.plane(0,1,36,32);
+      // Box-section bed and two exposed ram guides, with daylight around
+      // the gear train. Diagonal braces seat each bearing in the lower beam.
+      F.box(0,-1,-36,56,8,8,3,steel);
+      F.box(0,1,-40,35,6,4,2,iron);
+      F.box(0,-1,13,56,8,9,3,iron);
+      for(const s of sides) {
+        const u=s*30;
+        if(hit && s>0) {
+          F.pipe(2.4,steel,[u,0,-34],[u,0,-17],[u+4,1,-10],[u,0,0],[u,0,15]);
+          F.pipe(1.2,amber,[u,2,-20],[u+4,2,-15],[u+2,3,-12],[u+7,2,-8]);
+        } else F.pipe(2.6,chrome,[u,0,-34],[u,0,15]);
+        for(const z of [-31,5]) {
+          F.box(u,0,z,8,8,8,2,iron);
+          F.box(u,0,z+1,8,9,3,1,brass);
+        }
+        F.pipe(1.5,steel,[s*26,-2,-35],[s*15,-2,-24]);
+        F.pipe(2,steel,[s*18,-2,10],[s*14,-2,-8],[0,-2,-14]);
+        F.ball(s*23,3,-36,2,chrome);
+      }
+      // A thick flying tooth, a web with spoke openings and a turned boss.
+      // The two idlers mesh on opposite beats in the two whole-machine poses.
+      function gear(x,z,r,n,phase,hot) {
+        F.wheel(x,z,-2,6,r,(a,y,u,v)=>{
+          const angle=atan2(v,u)+phase, k=a/r;
+          const tooth=abs(mod(angle*n/tau+.5,1)-.5);
+          if(k>.8 && tooth>.27-(k-.8)*.43) return;
+          if(hit && !hot && x<0 && u<0 && v>0 && k>.55) return;
+          if(k>.33 && y>(hot?3:2)) return;
+          if(k>.4 && k<.63 && abs(sin(angle*(hot?3:2)))>.62) return;
+          if(!hot) return k<.24?iron:k<.36?chrome:gold;
+          return k<.3?fire:k<.42?ember:k>.82?amber:k>.65?ember:brass;
+        });
+      }
+      for(const s of sides) gear(19*s,-1,9,8,s*.22+(hit ? .29 : 0),false);
+      gear(0,-14,16,12,hit ? .18 : 0,true);
+
+      // Independently cast epaulettes. The broad, sloping lid continues
+      // over a bolted joint and ends in a short press socket, without a fist.
+      F.volume(-72,72,-18,13,-2,40,(x,y,z,a)=>{
+        if(a<23) return;
+        const top=34-.16*(a-23)-max(0,a-56)*.68;
+        const bottom=6+max(0,37-a)*.64+max(0,a-62)*.42;
+        const edge=min(a-23,71-a,top-z,z-bottom);
+        if(edge<0) return;
+        const loss=hit && x<0 && a>38 && z>17+3*sin(a*.28) && a<62;
+        const depth=8.3-abs(a-47)*.12-max(0,4-edge)*.74;
+        const back=depth-1+5*max(0,1-((a-45)/21)**2-((z-19)/13)**2);
+        if(y<-back || y>depth-(loss?4:0)) return;
+        if(loss) return mod(a+z*.4,8)<3?copper:dark;
+        if(z<bottom+4) return iron;
+        if(z>top-5) {
+          if((abs(a-53)<3 && z<top-3) || (hit && x>0 && a>55)) return zinc;
+          return yellow;
+        }
+        if(a<28 || a>65) return zinc;
+        if(y<0 && z>12 && z<23 && mod(a,11)<2) return iron;
+        if(y<0 && z<12) return brass;
+        if(z>top-7.5) return ochre;
+        if(a>57) return ochre;
+        if(y>0 && z>16 && z<24 && between(a,34,52) && mod(a+z*.48,5)<2.5) return dark;
+        return steel;
+      });
+      for(const s of sides) {
+        F.box(s*51,-1,4,19,10,10,3,iron);
+        F.box(s*51,-1,0,15,9,5,2,zinc);
+        for(const x of [31,43,55,64]) {
+          const z=10+max(0,37-x)*.64;
+          F.ball(x*s,8.4-abs(x-47)*.11,z,2.15,chrome);
+        }
+        if(hit && s<0) {
+          F.pipe(1.4,amber,[-57,4,28],[-52,5,23],[-48,5,27],[-43,5,16]);
+          F.pipe(1,copper,[-36,6,25],[-43,7,22],[-39,11,16]);
+        } else {
+          F.pipe(1.6,ochre,[s*33,7,29],[s*54,8,26]);
+        }
+      }
+      // The small helmet sits between the two castings.
+      F.box(0,0,28,31,18,25,7,steel);
+      F.box(0,8,27,30,6,14,4,dark);
+      for(const s of sides) {
+        F.pipe(1.9,cyan,[s*4,11,26],[s*10,11,28]);
+        F.wheel(s*16,27,-2,6,5,brass);
+        F.ball(s*16,6,27,2.2,zinc);
+      }
+      F.box(0,8,18,19,7,7,2,zinc);
+      for(const i of [-1,0,1]) F.box(i*4,11,18,2,2,4,.8,iron);
+      F.oval(0,0,36,16,11,12,(x,y,z)=>hit && x<-6 && y>3?iron:yellow);
+      F.box(0,0,44,6,19,10,3,(x,y,z)=>abs(x)<1.1?yellow:ochre);
+      F.box(0,9,35,35,9,5,2,yellow);
+      if(hit) {
+        F.oval(-14,11,36,7,7,6,null);
+        F.pipe(1.1,ember,[-12,8,40],[-8,11,39],[-7,11,34]);
+      }
+      return M.sheet;
+    }
+
+    function fist() {
+      const M=foundry();
+      // The warning tape folds continuously around the corner chamfers.
+      M.box(0,0,15,48,48,28,5,(x,y,z)=>{
+        if(z<5) return iron;
+        if(z<9 || z>22) {
+          if(z>23 && abs(abs(x)-abs(y))<4 && min(abs(x),abs(y))>17) return zinc;
+          return steel;
+        }
+        const around=abs(x)>abs(y)?Math.sign(x)*y:-Math.sign(y)*x;
+        return mod(around+z*.82,12)<6?yellow:dark;
+      });
+      M.box(0,0,3,44,44,6,2,(x,y,z)=>mod(x+24,10)<2 && z<4?iron:zinc);
+      M.box(0,0,27,44,44,6,3,iron);
+      for(const s of sides) for(const t of sides) {
+        M.lathe(s*16,t*16,27,31,3,chrome);
+        M.box(s*16,t*16,31,4,1.5,1,0,steel);
+      }
+      M.lathe(0,0,28,56,17,(a,z)=>{
+        if(z<32) return brass;
+        if(z<36) return a<15?iron:undefined;
+        if(z<50) return a<11 ? (z<39?steel:chrome) : undefined;
+        if(z<54) return a<14?(z<52?iron:steel):undefined;
+        if(a<7 && z>55) return;
+        return a<7?dark:a<9?brass:a<13?zinc:undefined;
+      });
+      return M.sheet;
+    }
+
+    function furnace(p) {
+      const {hit,open}=p, M=foundry(...(open?[fire,amber,ember]:[ember]));
+      const F=M.plane(0,0,36,37);
+      // The five flues step down from the central stack. Cast caps
+      // have recessed, sooty throats and a rolled bronze bead.
+      for(let i=-2;i<=2;i++) {
+        const k=abs(i), x=i*22, y=-20+k*6, base=61-9*k;
+        const broken=hit && i===1, top=base+40-6*k-(broken?11:0), r=5.3-k*.48;
+        M.lathe(x,y,base-3,top,r+1.5,(a,z,u,v)=>{
+          const h=top-z;
+          if(broken && h<6 && h<3+u*.39) return;
+          if(h<3 && a<r-1.7) return;
+          if(h<4) return broken?rust:h<2?gold:iron;
+          if(a<r-1.7 && h<5) return dark;
+          if(h<6) return brass;
+          if(a>r-1.2+max(0,z-base-12)*.032 && abs(z-base-3)>1.4) return;
+          if(z<base+4.4) return brass;
+          if(h<10) return steel;
+          if(abs(h-15)<1.1 || abs(h-22)<1) return brass;
+          if(broken && abs(u+2*sin(z*.43))<1.2 && v>0) return ember;
+          return abs(u)>.56*r?rust:red;
+        });
+      }
+      // Raised pointed arch, hinged jambs and deep cheek ribs. The face
+      // and the firebox share a single casting behind the moving grate.
+      F.volume(-37,37,-22,15,-33,40,(x,y,z,a)=>{
+        const crown=39-.48*a-max(0,a-25)*.8, foot=-32+max(0,a-16)*.73;
+        const edge=min(36-a,crown-z,z-foot);
+        if(edge<0) return;
+        const outside=7-max(0,4-edge)*.95;
+        const belly=max(0,1-(a/35)**2-((z-2)/34)**2);
+        if(y < -outside+3-13*belly) return;
+        let depth=outside, m=red;
+        const arch=min(22-a,7-max(0,a-10)*.56,z+23);
+        if(edge<2.6) m=brass;
+        else if(arch>=0) {
+          // Separate iron teeth withdraw towards the lintel and ash pan.
+          const bar=abs(mod(x+3,6)-3), high=7-max(0,a-10)*.56;
+          depth=6.3;
+          m=dark;
+          if(!open) {
+            if(bar<2) { depth=7.5; m=z<-14?steel:iron; }
+            else if(z> -19 && z<high-3) m=ember;
+          } else {
+            const h=z+9, flame=hypot(x,h*1.21)+2.2*sin(x*.68+h*.22)+1.2*sin(x*.25-h*.45);
+            if(flame<18) m=flame<6.5?fire:flame<12?amber:ember;
+            if(bar<2.1 && (z>high-(a>12?7:5) || z<-19+.11*a)) {
+              depth=7.6; m=z>0?zinc:steel;
+            }
+          }
+        } else if(arch>-3.6) {
+          depth=9; m=arch>-1.6?copper:gold;
+        } else if(arch>-6) {
+          depth=8; m=iron;
+        } else if(a>28 && z<19) {
+          m=a>32?iron:brass; depth+=a>32?0:1;
+        }
+        // Canted ocular vents narrow to a point at the bridge of the nose.
+        const brow=15+a*.39;
+        if(a>3 && a<26 && z<brow+3 && z>9+.14*a) {
+          m=dark; depth=6;
+          if(z<brow-.8 && a<23 && a>6 && z>11+.15*a)
+            m=open && abs(a-13)<2.6?amber:ember;
+        }
+        if(a<4 && z>11 && z<32) { depth=8; m=brass; }
+        if(z>25 && abs(z-32+.48*a)<1.4) m=rust;
+        if(z>25 && a>5 && a<17 && mod(a-2,5)<2.4 && z<33-.35*a) m=iron;
+        if(hit && arch<0) {
+          // Long broken seams run out from the door hinges.
+          if((x<0 && abs(a-26-3*sin(z*.54))<1.2 && z>-11 && z<23) ||
+             (x>0 && z>13 && abs(x-12-(z-25)*.55-2.5*sin(z*.7))<1.3)) {
+            depth-=2; m=amber;
+          }
+          if(x>26 && z>-11 && z<8 && x>28+3*sin(z*.42)) {
+            depth=4; m=mod(z+x*.5,6)<2?ember:iron;
+          }
+        }
+        if(y<=depth) {
+          if(y<0) {
+            if(abs(z+8)<1.6 || abs(z-13)<1.5) return brass;
+            if(abs(a-15)<1.2 || a>29) return steel;
+            return a>15?brick:iron;
+          }
+          return m;
+        }
+      });
+      for(const s of sides) {
+        F.pipe(2.4,gold,[s*3,8,16],[s*24,8,25],[s*29,7,24]);
+        for(const z of [-18,-4]) F.ball(s*24,9,z,1.8,chrome);
+        // Flying buttresses curl back into the flue seats.
+        F.pipe(2.3,brass,[s*30,0,16],[s*42,0,13],[s*47,0,10],
+               [s*59,0,0],[s*64,0,-10],[s*54,0,-16],[s*24,0,-22]);
+        F.box(s*44,0,12,10,8,6,2,steel);
+        F.pipe(1.9,copper,[s*44,0,12],[s*45,0,-8],[s*41,0,-18]);
+        F.box(s*63,0,-9,7,7,5,1.5,copper);
+        // A descending fan of return pipes gives the old furnace a beard.
+        for(let i=0;i<3;i++) {
+          const x=s*(5+i*7), h=-47+i*5;
+          F.pipe(2.25,i%2?copper:gold,[x,4,-26],[x,6,h+6],[x-s*4,6,h]);
+          F.ball(x-s*4,6,h,2.6,steel);
+        }
+      }
+      if(hit) {
+        F.oval(-30,7,19,9,7,10,null);
+        F.oval(16,8,-20,7,4,5,null);
+        F.pipe(1.4,ember,[-33,2,9],[-32,4,14],[-30,4,20],[-25,7,19],[-25,7,24]);
+        F.pipe(1.15,amber,[29,6,-7],[34,11,-2],[31,10,1],[38,10,5]);
+      }
+      return M.sheet;
+    }
+
+    function ladle() {
+      const M=foundry(fire,amber,ember);
+      // The crucible's taper opens into a V-shaped pouring lip. The
+      // liquid reaches the notch between the two halves of the rolled rim.
+      M.volume(-22,22,-24,25,0,29,(x,y,z,a)=>{
+        const r=hypot(x,y+3), lip=y>9?25-a*1.34:0;
+        const edge=15+z*.22-max(0,4-z)*.7, spout=y>9 && y<lip && z>18+(y-12)*.46;
+        if(r>edge && !spout) return;
+        if(z>26 && (r<edge-3.3 || (spout && y<lip-4))) return;
+        if(z>=25 && (r<edge-3.3 || (spout && y<lip-4))) {
+          const wave=hypot(x-2,y+4)+1.6*sin(x*.42)+1.6*sin(y*.54);
+          if(hypot(x+8,y+9)<2 || hypot(x-11,y-1)<1.6) return fire;
+          return wave<6?fire:wave<13?amber:ember;
+        }
+        if(z>23 || between(z,6,9)) return brass;
+        if(z>20 || abs(a-10)<1.4) return copper;
+        return z<4?iron:steel;
+      });
+      for(const s of sides) {
+        const x=s*23;
+        M.oval(x-3*s,-3,18,6,6,6,copper);
+        M.oval(x+2*s,-3,18,2.6,3.5,3.5,chrome);
+        M.pipe(2.1,zinc,[x,-3,18],[x,-3,36],[x,-6,40],[x,-6,43],
+               [s*21,-4,46],[s*17,0,46],[s*14,2,43],[s*14,2,39]);
+        M.box(x,-3,31,6,6,5,1,brass);
+        for(const deg of [30,60,90,120,150]) M.ball(s*19*cos(deg*PI/180),-3+19*sin(deg*PI/180),17,1.5,chrome);
+      }
+      return M.sheet;
+    }
+
+    function machine(id,name,w,h,count,build,note,...paints) {
+      const view=2*Math.ceil((hypot(w,h)*.75+count+20)/2);
+      return {id,name,w,h,count,view,pos:[view/2,Math.round((view+count)/2)],
+        maxSpacing:1.5,shadowSlice:Math.floor(count*.28),sheetScale:1,build,note,paints};
+    }
+    const damaged={name:'Badly damaged',hit:true,a:iron,trim:copper};
+    return [
+      machine('boss-coil','Storm Coil',110,90,130,coil,'Snow gathers on the three bushings behind a live copper winding.',
+        {name:'Charged',a:petrol,trim:cyan},damaged),
+      machine('boss-coil-node','Storm pylon',36,36,60,node,'A copper cage holds the terminal ball.',
+        {name:'Live',a:cyan},{name:'Dead',hit:true,a:copper}),
+      machine('boss-eel','Pump Eel',80,90,70,eel,'Swept impeller blades lead into the gullet.',
+        {name:'Primed',a:teal,trim:lime},damaged),
+      machine('boss-eel-link','Hose link',52,44,46,link,'A flexible coupling behind the intake.',
+        {name:'Brass cuff',a:iron,trim:gold}),
+      machine('boss-stamper','Stamp Titan',150,80,110,stamper,'The press hangs on two rams with its gearing exposed.',
+        {name:'Running',a:yellow,trim:steel},damaged),
+      machine('boss-stamper-fist','Stamping block',50,50,56,fist,'A striped safety band wraps around the die.',
+        {name:'Ready',a:yellow,trim:dark}),
+      machine('boss-furnace','The Master Furnace',180,100,130,furnace,'Five stacks draw air through the portcullis.',
+        {name:'Shut',a:brick,trim:iron},{name:'Open',open:true,a:brick,trim:amber},
+        {name:'Badly damaged',open:true,hit:true,a:iron,trim:ember}),
+      machine('boss-furnace-ladle','Pouring ladle',56,50,48,ladle,'Twin lifting hooks keep the lip clear.',
+        {name:'Molten',a:iron,trim:fire})
+    ];
+  })()
+];
+
+// Device preview, inlined from tools/stack.js for offline viewing.
+const SUN = [-0.56, -0.28, 0.78], TILT = 40;
+const rgb = c => [c >> 16 & 255, c >> 8 & 255, c & 255];
+const join = (r, g, b) => Math.max(0, Math.min(255, Math.round(r))) << 16 | Math.max(0, Math.min(255, Math.round(g))) << 8 | Math.max(0, Math.min(255, Math.round(b)));
+const scale = (c, k) => { const [r, g, b] = rgb(c); return join(r * k, g * k, b * k); };
+// Light is warm and shade is blue, so a turned face changes colour and not only brightness.
+const lit = (c, k) => { const [r, g, b] = rgb(c), d = k - 1; return k >= 1 ? join(r * (1 + d * 1.1) + d * 14, g * (1 + d) + d * 10, b * (1 + d * 0.7)) : join(r * (1 + d * 1.08), g * (1 + d), b * (1 + d * 0.78)); };
+
+// For every voxel that can be seen: which way its surface faces, and how open the space above and around it is.
+function surface(m) {
+  const { w, h, n, vox } = m, N = w * h * n, at = (x, y, z) => x >= 0 && y >= 0 && z >= 0 && x < w && y < h && z < n && vox[(z * h + y) * w + x] >= 0;
+  m.nx = new Int8Array(N); m.ny = new Int8Array(N); m.nz = new Int8Array(N); m.open = new Uint8Array(N); m.skin = new Uint8Array(N);
+  for (let z = 0; z < n; z++) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = (z * h + y) * w + x;
+    if (vox[i] < 0 || (at(x - 1, y, z) && at(x + 1, y, z) && at(x, y - 1, z) && at(x, y + 1, z) && at(x, y, z + 1))) continue;
+    let a = 0, b = 0, c = 0, shut = 0;
+    for (let k = -2; k <= 2; k++) for (let j = -2; j <= 2; j++) for (let l = -2; l <= 2; l++) if (at(x + l, y + j, z + k)) { a -= l; b -= j; c -= k; }
+    // Under an eave or between leaves it is darker: look outward for what stands over it.
+    for (let k = 1; k <= 3; k++) for (const [l, j] of [[0, 0], [k, 0], [-k, 0], [0, k], [0, -k]]) if (at(x + l * 2, y + j * 2, z + k * 3)) shut++;
+    const len = Math.hypot(a, b, c);
+    if (len < 4) { a = b = 0; c = 1; } else { a /= len; b /= len; c /= len; }
+    m.nx[i] = Math.round(a * 100); m.ny[i] = Math.round(b * 100); m.nz[i] = Math.round(c * 100);
+    m.open[i] = Math.max(0, 15 - shut); m.skin[i] = 1;
+  }
+  return m;
+}
+
+const brightness = (nx, ny, nz, open) => { const d = nx * SUN[0] + ny * SUN[1] + nz * SUN[2]; return (0.60 + 0.62 * Math.max(0, d) + 0.10 * Math.max(0, nz)) * (0.72 + 0.28 * open / 15); };
+
+// One view: colours (24 bit, -1 where there is nothing), heights in px above the ground, and the ground shadow.
+// `turn` is clockwise in radians. 0 shows the sheet as it was drawn: its bottom edge, the front, toward the viewer.
+function bake(m, turn, o = {}) {
+  const tilt = (o.tilt || TILT) * Math.PI / 180, squash = Math.sin(tilt), rise = Math.cos(tilt), { w, h, n, vox } = m;
+  const reach = Math.ceil(Math.hypot(w, h) / 2) + 2, L = reach + 3, up = Math.ceil(reach * squash + n * rise) + 3, down = Math.ceil(reach * squash) + 3;
+  const W = L * 2, H = up + down, col = new Int32Array(W * H).fill(-1), alt = new Uint8Array(W * H);
+  const c = Math.cos(turn), s = Math.sin(turn), lean = o.lean || 0;
+  const sun = [SUN[0] * c + SUN[1] * s, -SUN[0] * s + SUN[1] * c];      // the sun as the model sees it
+  const x2 = new Float64Array(W);
+  for (let z = 0; z < n; z++) {
+    const bend = Math.round(lean * (z / n) ** 1.6), oy = up - Math.round(z * rise);
+    for (let y = Math.max(0, oy - Math.ceil(reach * squash)); y <= Math.min(H - 1, oy + Math.ceil(reach * squash)); y++) {
+      const ey = (y + 0.5 - oy) / squash;
+      for (let x = 3; x < W - 3; x++) {
+        const ex = x + 0.5 - L - bend, ix = Math.floor(ex * c + ey * s + w / 2), iy = Math.floor(-ex * s + ey * c + h / 2);
+        if (ix < 0 || iy < 0 || ix >= w || iy >= h) continue;
+        const i = (z * h + iy) * w + ix, v = vox[i];
+        if (v < 0) continue;
+        const p = y * W + x;
+        alt[p] = Math.min(250, z);
+        if (m.glow.has(v)) { col[p] = v; continue; }
+        const d = (m.nx[i] * sun[0] + m.ny[i] * sun[1] + m.nz[i] * SUN[2]) / 100;
+        col[p] = lit(v, (0.60 + 0.62 * Math.max(0, d) + 0.10 * Math.max(0, m.nz[i] / 100)) * (0.72 + 0.28 * m.open[i] / 15));
+      }
+    }
+  }
+  // A dark line round the whole thing, and a thin shade where one part stands in front of another.
+  const out = col.slice(), z2 = alt.slice();
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+    const i = y * W + x;
+    if (col[i] >= 0) {
+      if (o.outline === false || m.glow.has(col[i])) continue;
+      let near = 0; for (const k of [i - 1, i + 1, i - W]) if (col[k] >= 0 && alt[k] > alt[i] + 7) near = 1;
+      if (near) out[i] = scale(col[i], 0.66);
+    } else if (o.outline !== false) {
+      let low = 999, from = -1; for (const k of [i - 1, i + 1, i - W, i + W]) if (col[k] >= 0 && alt[k] < low) { low = alt[k]; from = col[k]; }
+      if (from >= 0) { out[i] = m.glow.has(from) ? scale(from, 0.45) : scale(from, 0.34); z2[i] = low; }
+    }
+  }
+  return { W, H, left: L, up, col: out, alt: z2, squash, rise };
+}
+
+// Where the sun does not reach the ground: calls put(x, y) in ground px (not squashed) from the middle of the object.
+function cast(m, turn, put) {
+  const c = Math.cos(turn), s = Math.sin(turn), seen = new Set();
+  for (let z = 0; z < m.n; z++) for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) {
+    if (!m.skin[(z * m.h + y) * m.w + x]) continue;
+    const a = x + 0.5 - m.w / 2, b = y + 0.5 - m.h / 2, gx = Math.round(a * c - b * s - z * SUN[0] / SUN[2]), gy = Math.round(a * s + b * c - z * SUN[1] / SUN[2]), key = (gy + 999) * 4096 + gx + 999;
+    if (!seen.has(key)) { seen.add(key); put(gx, gy, z); }
+  }
+}
+
+const $ = id => document.getElementById(id), view=$('view'), ctx=view.getContext('2d');
+const state={spin:false,turn:180};
+let model,obj;
+function setObject(index) {
+  obj=OBJECTS[index];
+  W=obj.w; H=obj.h; COUNT=obj.count; VIEW=obj.view;
+  view.width=view.height=VIEW;
+  Array.from($('objects').children).forEach((el,i)=>el.setAttribute('aria-pressed',i===index));
+  $('paints').replaceChildren();
+  obj.paints.forEach((p,i)=>{
+    const el=document.createElement('button');
+    el.className='swatch';
+    el.title=p.name; el.setAttribute('aria-label',p.name);
+    el.style.background=p.trim?'linear-gradient(135deg,rgb('+p.a+') 50%,rgb('+p.trim+') 50%)':'rgb('+p.a+')';
+    el.onclick=()=>paint(i);
+    $('paints').append(el);
+  });
+  paint(0);
+}
+function paint(i) {
+  const p=obj.paints[i], s=obj.build(p), sheet=$('sheet'), scale=obj.sheetScale;
+  $('paintLabel').textContent=p.name;
+  Array.from($('paints').children).forEach((el,j)=>el.setAttribute('aria-pressed',j===i));
+  sheet.width=s.width; sheet.height=s.height;
+  sheet.style.width=sheet.width*scale+'px'; sheet.style.height=sheet.height*scale+'px';
+  sheet.getContext('2d').putImageData(new ImageData(s.data,s.width,s.height),0,0);
+  $('ticks').style.gridTemplateColumns='repeat('+COUNT+','+(W*scale)+'px)';
+  $('ticks').replaceChildren(...Array.from({length:COUNT},(_,z)=>{
+    const d=document.createElement('div'); d.textContent=z; return d;
+  }));
+  $('sheetHint').textContent=COUNT+' slices of '+W+' × '+H+' px, from bottom to top. '+obj.note;
+  const vox=new Int32Array(W*H*COUNT).fill(-1);
+  for(let z=0;z<COUNT;z++) for(let y=0;y<H;y++) for(let x=0;x<W;x++){
+    const j=(y*s.width+z*W+x)*4;
+    if(s.data[j+3]) vox[(z*H+y)*W+x]=join(s.data[j],s.data[j+1],s.data[j+2]);
+  }
+  model=surface({vox,w:W,h:H,n:COUNT,glow:new Set(s.emissive.map(c=>join(...c)))});
+  render();
+}
+function render() {
+  const t=(state.turn-180)*Math.PI/180, f=bake(model,t), night=$('night').checked;
+  const px=ctx.createImageData(VIEW,VIEW), ground=new Int32Array(VIEW*VIEW);
+  const ox=VIEW/2-4, oy=Math.round(VIEW/2+COUNT*.37);
+  for(let j=0;j<ground.length;j++) {
+    const x=j%VIEW, y=Math.floor(j/VIEW);
+    ground[j]=((x+y*2)%23===0 && (x*3+y)%5<2)?0x787472:((x*3+y*7)%13<3?0x686669:0x6d6b6c);
+  }
+  const shadow=new Set();
+  cast(model,t,(x,y)=>shadow.add((oy+Math.round(y*f.squash))*VIEW+x+ox));
+  for(const k of shadow) ground[k]=lit(ground[k],.55);
+  let l=VIEW,r=0,top=VIEW,bot=0;
+  for(let y=0;y<f.H;y++) for(let x=0;x<f.W;x++){
+    const c=f.col[y*f.W+x], X=ox+x-f.left,Y=oy+y-f.up;
+    if(c<0) continue;
+    ground[Y*VIEW+X]=c;
+    l=min(l,X);r=max(r,X);top=min(top,Y);bot=max(bot,Y);
+  }
+  ground.forEach((c,j)=>{
+    const dark=night&&!model.glow.has(c), [r,g,b]=rgb(c);
+    const i=j*4;
+    px.data[i]=dark ? Math.floor(r*.30) : r;
+    px.data[i+1]=dark ? Math.floor(g*.36) : g;
+    px.data[i+2]=dark ? Math.floor(b*.52) : b;
+    px.data[i+3]=255;
+  });
+  ctx.putImageData(px,0,0);
+  $('readout').textContent=(r-l+1)+' × '+(bot-top+1)+' px';
+  $('turn').value=Math.round(state.turn)%360;
+  $('turnOut').textContent=$('turn').value+'°';
+}
+let last=0,request=0;
+function tick(now) {
+  if (!state.spin) return;
+  state.turn=(state.turn+min(100,now-last)*.024)%360;
+  last=now; render(); request=requestAnimationFrame(tick);
+}
+function setSpin(on) {
+  state.spin=on; $('spin').setAttribute('aria-pressed',on);
+  cancelAnimationFrame(request);
+  if(on) {last=performance.now();request=requestAnimationFrame(tick);}
+}
+$('spin').onclick=()=>setSpin(!state.spin);
+$('reset').onclick=()=>{setSpin(false);state.turn=180;$('night').checked=false;render();};
+$('turn').oninput=e=>{setSpin(false);state.turn=+e.target.value;render();};
+$('night').onchange=render;
+
+var stage = $("stage"), dragging = false, lastX = 0;
+stage.addEventListener("pointerdown", function (e) {
+  dragging = true; lastX = e.clientX; setSpin(false);
+  try { stage.setPointerCapture(e.pointerId); } catch (err) {}
+});
+stage.addEventListener("pointermove", function (e) {
+  if (!dragging) return;
+  state.turn = ((state.turn + (e.clientX - lastX) * 0.8) % 360 + 360) % 360;
+  lastX = e.clientX;
+  render();
+});
+function endDrag() { dragging = false; }
+stage.addEventListener("pointerup", endDrag);
+stage.addEventListener("pointercancel", endDrag);
+stage.addEventListener("keydown", function (e) {
+  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+  e.preventDefault();
+  setSpin(false);
+  state.turn = ((state.turn + (e.key === "ArrowRight" ? 5 : -5)) % 360 + 360) % 360;
+  render();
+});
+
+OBJECTS.forEach(function (o, i) {
+  var b = document.createElement("button");
+  b.type = "button";
+  b.id = "object-" + o.id;
+  b.textContent = o.name;
+  b.addEventListener("click", function () { setObject(i); });
+  $("objects").appendChild(b);
+});
+
+setObject(0);
+</script>
+</body>
+</html>

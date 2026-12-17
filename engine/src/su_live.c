@@ -98,7 +98,7 @@ void su_skin_draw(int obj, int paint, const su_pose *p, int frame, int look) {
 
     // How light each facing is. The sun and the glance are turned into the art's own axes, which is cheaper than
     // turning every normal.
-    const bool shade = su_p.mat[su_clamp((cy + su_v.y + (int)((lift * (int64_t)su_p.head->rise) >> 16)) >> 3, 0, (su_p.vh >> 3) - 1) * (su_p.vw >> 3) + su_clamp((cx + su_v.x) >> 3, 0, (su_p.vw >> 3) - 1)] & 128 && !lift;
+    const bool shade = su_p.mat[su_strip_row(su_clamp((cy + su_v.y + (int)((lift * (int64_t)su_p.head->rise) >> 16)) >> 3, 0, (su_p.vh >> 3) - 1), 8) * (su_p.vw >> 3) + su_clamp((cx + su_v.x) >> 3, su_p.left >> 3, ((su_p.left + su_p.vw) >> 3) - 1)] & 128 && !lift;
 #define DOT(a, X, Y, Z) (int)(((int64_t)(a).x * (X) + (int64_t)(a).y * (Y) + (int64_t)(a).z * (Z)) >> 16)
     const int s[3] = { DOT(ax, SUN_X, SUN_Y, SUN_Z), DOT(ay, SUN_X, SUN_Y, SUN_Z), DOT(az, SUN_X, SUN_Y, SUN_Z) }, g[3] = { DOT(ax, HALF_X, HALF_Y, HALF_Z), DOT(ay, HALF_X, HALF_Y, HALF_Z), DOT(az, HALF_X, HALF_Y, HALF_Z) };
 #undef DOT

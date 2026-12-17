@@ -18,7 +18,7 @@ const fs = require("fs"), path = require("path"), zlib = require("zlib"), crypto
 const S = require("./stack.js"), Land = require("./land.js"), { writePng } = require("./png.js");
 
 const ROOT = path.join(__dirname, "..");
-const VERSION = 2, MAX_BYTES = 5 * 1024 * 1024;
+const VERSION = 3, MAX_BYTES = 5.5 * 1024 * 1024;
 const ART_FIRST = 1, GLOW_FIRST = 208, UI_FIRST = 240;
 const LEVELS = 12, LEVEL_0 = 0.40, LEVEL_STEP = 0.085;      // the tones a live voxel can take: su_live.c has the same
 // The order is SU_INK and so on in engine/include/susuki.h.
@@ -75,7 +75,7 @@ for (const [count, z, from] of [[8, 0.85, 0], [8, 0.5, 0.5], [8, 0, 0], [7, -0.5
 
 // The voxels a camera above can see, as runs: x, y, z, length, then colour and facing for each. Five groups, so that
 // the engine can leave out sides that face away: seen from anywhere, +x, -x, +y (front), -y. Runs of the last two go along x.
-function skinOf(m) {
+function skinOf(m, seen) {
   const { w, h, n, vox } = m, at = (x, y, z) => x >= 0 && y >= 0 && x < w && y < h && z < n && vox[(z * h + y) * w + x] >= 0, groups = [[], [], [], [], []], way = new Map();
   const group = (x, y, z) => {
     if (!at(x, y, z)) return -1;
@@ -88,12 +88,35 @@ function skinOf(m) {
     if (!way.has(key)) { let b = 0, d = -9; WAYS.forEach((v, k) => { const q = v[0] * m.nx[i] + v[1] * m.ny[i] + v[2] * m.nz[i]; if (q > d) { d = q; b = k; } }); way.set(key, b); }
     return [vox[i], way.get(key) | m.open[i] >> 1 << 5];
   };
-  const run = (g, x, y, z, dx, dy, len) => groups[g].push({ x, y, z, v: Array.from({ length: len }, (_, i) => voxel(x + dx * i, y + dy * i, z)) });
+  // What nobody will see is left out, except for gaps of up to three: a new run costs as much.
+  const run = (g, x, y, z, dx, dy, len) => {
+    if (!seen) { put(g, x, y, z, dx, dy, len); return; }
+    const on = i => seen[(z * h + y + dy * i) * w + x + dx * i];
+    for (let a = 0; a < len; a++) { if (!on(a)) continue; let b = a + 1, last = a; while (b < len && b - last <= 3) { if (on(b)) last = b; b++; } put(g, x + dx * a, y + dy * a, z, dx, dy, last - a + 1); a = last; }
+  };
+  const put = (g, x, y, z, dx, dy, len) => groups[g].push({ x, y, z, v: Array.from({ length: len }, (_, i) => voxel(x + dx * i, y + dy * i, z)) });
   for (let z = n - 1; z >= 0; z--) {      // from the top down: what is hidden then costs a look, and no drawing
     for (let x = 0; x < w; x++) for (let y = 0; y < h; y++) { const g = group(x, y, z); if (g < 0 || g > 2) continue; let e = y + 1; while (e < h && e - y < 255 && group(x, e, z) === g) e++; run(g, x, y, z, 0, 1, e - y); y = e - 1; }
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const g = group(x, y, z); if (g < 3) continue; let e = x + 1; while (e < w && e - x < 255 && group(e, y, z) === g) e++; run(g, x, y, z, 1, 0, e - x); x = e - 1; }
   }
   return { w, h, n, groups };
+}
+
+// Which voxels show at all when the thing only ever faces from..to degrees (0 is north), tipped by up to ten degrees.
+function seenOf(m, [from, to], tilt) {
+  const { w, h, n, vox } = m, seen = new Uint8Array(w * h * n), R = Math.ceil(Math.hypot(w, h, n)) + 2, size = 2 * R, best = new Float32Array(size * size), sq = Math.sin(tilt), up = Math.cos(tilt), list = [];
+  for (let z = 0; z < n; z++) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (vox[(z * h + y) * w + x] >= 0) list.push(x, y, z);
+  const turns = []; for (let a = from; a < to; a += 9) turns.push(a); turns.push(to);
+  for (const a of turns) for (const tip of [-10, -4, 0, 4, 10]) {
+    const t = (a + 180) * Math.PI / 180, c = Math.cos(t), s = Math.sin(t), pc = Math.cos(tip * Math.PI / 180), ps = Math.sin(tip * Math.PI / 180);
+    const at = new Int32Array(list.length / 3), high = new Float32Array(list.length / 3); best.fill(-1e9);
+    for (let i = 0; i < at.length; i++) {
+      const x = list[i * 3] - (w - 1) / 2, y = list[i * 3 + 1] - (h - 1) / 2, z = list[i * 3 + 2] - (n - 1) / 2, f = y * pc - z * ps, k = z * pc + y * ps, X = x * c - f * s, Y = x * s + f * c;
+      at[i] = Math.floor(Y * sq - k * up + R) * size + Math.floor(X + R); high[i] = k; if (k > best[at[i]]) best[at[i]] = k;
+    }
+    for (let i = 0; i < at.length; i++) if (high[i] >= best[at[i]] - 0.8) seen[(list[i * 3 + 2] * h + list[i * 3 + 1]) * w + list[i * 3]] = 1;
+  }
+  return seen;
 }
 
 // One picture, cut to what is in it. Colours are 24-bit, heights are px above its own ground.
@@ -118,7 +141,7 @@ function loadObject(name, spec, dirs, art) {
     const paint = def.paints[n];
     if (!paint) fail(`${name}: "${spec.id}" has no paint ${n}`);
     for (const e of paint.emissive) glow.add(join(...e));
-    for (let f = 0; f < frames; f++) { const m = S.load(dir, def, n, f, size); if (live) m.skin32 = skinOf(m); models.push(m); }
+    for (let f = 0; f < frames; f++) { const m = S.load(dir, def, n, f, size); if (live) m.skin32 = skinOf(m, spec.faces && seenOf(m, spec.faces, (art.tilt || S.TILT) * Math.PI / 180)); models.push(m); }
   }
   // "solid" in art.json is in engine units (2 px); an object's own is in its voxels.
   let solid = spec.solid; const half = v => Math.max(1, Math.round(v * size / 2));
@@ -136,8 +159,45 @@ function loadObject(name, spec, dirs, art) {
 
 // ---- levels ----------------------------------------------------------------------------------------------------
 const hash = Land.hash;
+const STRIP = 8, STRIP_PX = 320;              // a strip is eight cells from north to south: one screen
 function buildLevel(name, file, art, objects, ramps) {
-  const lines = fs.readFileSync(file, "utf8").replace(/\r/g, "").split("\n").filter(l => l.length && !l.startsWith("//")), split = lines.indexOf("heights");
+  const lines = fs.readFileSync(file, "utf8").replace(/\r/g, "").split("\n").filter(l => l.length && !l.startsWith("//"));
+  return /^plan /.test(lines[0] || "") ? buildStrips(name, lines, art, objects, ramps) : buildPart(name, lines, art, objects, ramps, null);
+}
+// A long way made of few strips: "plan ABAC" says their order from the south, where one starts, to the north. Each strip
+// is painted once. All begin and end with the same row, without things on it, so that any two fit together.
+function buildStrips(name, lines, art, objects, ramps) {
+  if (Math.abs(STRIP * Land.CELL * Math.sin((art.tilt || S.TILT) * Math.PI / 180) - STRIP_PX) > 0.01) fail(`${name}: strips need "tilt": 38.6821875 in art.json, so that eight cells are 320 px`);
+  const plan = lines[0].slice(5).trim(), parts = new Map(); let now = null;
+  for (const l of lines.slice(1)) { const m = /^strip (\S)$/.exec(l); if (m) parts.set(m[1], now = []); else if (now) now.push(l); else fail(`${name}: "strip X" must come after the plan`); }
+  const used = [...new Set(plan)], strips = [], border = [];
+  for (const k of used) {
+    const p = parts.get(k); if (!p) fail(`${name}: no strip ${k}`);
+    const cut = p.indexOf("heights"), rows = cut < 0 ? p : p.slice(0, cut), high = cut < 0 ? rows.map(r => "0".repeat(r.length)) : p.slice(cut + 1);
+    if (rows.length !== STRIP || high.length !== STRIP) fail(`${name}: strip ${k} has ${rows.length} rows and ${high.length} of heights; it needs ${STRIP}`);
+    for (const r of [rows[0] + " " + high[0], rows[STRIP - 1] + " " + high[STRIP - 1]]) if (border.push(r) && r !== border[0]) fail(`${name}: strip ${k}: the first and the last row must be ${border[0]}`);
+    const wide = [rows[0], rows[0], ...rows, rows[0], rows[0]], tall = [high[0], high[0], ...high, high[0], high[0]];
+    strips.push(buildPart(`${name} ${k}`, [...wide, "heights", ...tall], art, objects, ramps, { wrap: STRIP * Land.CELL, phase: 2 * Land.CELL, level: Math.max(...high[0]) * (art.hill || 12) }));
+    if (strips[strips.length - 1].edge) fail(`${name}: strip ${k} has things on its first or last row`);
+  }
+  // Put them one after the other, from the north.
+  const order = [...plan].reverse().map(k => used.indexOf(k)), w = strips[0].w, h = order.length * STRIP, N = w * STRIP, cut = (b, row, from, rows) => b.slice(from * row, (from + rows) * row);
+  if (h > 128) fail(`${name}: ${order.length} strips; a level may have 16`);
+  const all = { name, w, h, plan: Buffer.from(order), chars: Buffer.concat(order.map(i => cut(strips[i].chars, w, 2, STRIP))), flags: Buffer.concat(order.map(i => cut(strips[i].flags, w, 2, STRIP))), things: [], marks: [] };
+  order.forEach((i, at) => { const dy = (at - 0) * STRIP * 32 - 64; for (const t of strips[i].things) all.things.push({ ...t, n: t.n - 2 * w + at * N, y: t.y + dy }); for (const m of strips[i].marks) all.marks.push({ ...m, y: m.y + dy }); });
+  if (all.things.length > 4096) fail(`${name}: ${all.things.length} objects; a level may have 4096`);
+  // "crop": so many px at the left and the right that the camera never shows are not stored.
+  const crop = art.crop || 0; if (crop % 8 || w * Land.CELL - 2 * crop < 240) fail(`${name}: "crop" must be a multiple of 8 and leave 240 px`);
+  const g = strips.map(s => s.land), F = g[0].W, W = F - 2 * crop, hw = w * 4 + 1, view = new Int32Array(used.length * W * STRIP_PX);
+  g.forEach((l, i) => { for (let y = 0; y < STRIP_PX; y++) view.set(l.view.subarray((l.from + y) * F + crop, (l.from + y) * F + crop + W), (i * STRIP_PX + y) * W); });
+  const part = (b, l, px) => Buffer.concat(Array.from({ length: STRIP_PX / px }, (_, y) => b.slice(((l.from / px + y) * F + crop) / px, ((l.from / px + y) * F + crop + W) / px)));
+  all.land = { W, H: order.length * STRIP_PX, top: Math.ceil(strips[0].level * Math.cos((art.tilt || S.TILT) * Math.PI / 180)), view,
+    low: Buffer.concat(g.map(l => part(l.low, l, 4))), mat: Buffer.concat(g.map(l => part(l.mat, l, 8))), left: crop,
+    heights: Buffer.concat([...order.map(i => cut(g[i].heights, hw, 8, STRIP * 4)), cut(g[order[order.length - 1]].heights, hw, 8 + STRIP * 4, 1)]) };
+  return all;
+}
+function buildPart(name, lines, art, objects, ramps, strip) {
+  const split = lines.indexOf("heights");
   const rows = split < 0 ? lines : lines.slice(0, split), high = split < 0 ? [] : lines.slice(split + 1);
   const w = Math.max(...rows.map(r => r.length)), h = rows.length, legend = art.legend || {}, step = art.hill || 12;
   if (w < 4 || h < 8 || w > 40 || h > 48) fail(`${name}: ${w} x ${h} cells; a level is 4 x 8 to 40 x 48`);
@@ -170,9 +230,10 @@ function buildLevel(name, file, art, objects, ramps) {
   if (things.length > 4096) fail(`${name}: ${things.length} objects; a level may have 4096`);
   const tilt = (art.tilt || S.TILT) * Math.PI / 180;
   const still = things.filter(t => objects[t.id].spec.shadow !== false).map(t => ({ m: objects[t.id].models[t.paint * objects[t.id].frames], turn: (t.turn / 256 + 0.5) * 2 * Math.PI, x: t.x * 2, y: t.y * 2 }));
-  const land = Land.draw({ w, h, tiles: art.tiles, tile: (x, y) => cell(x, y).tile, hill: (x, y) => high.length ? +high[y][x] * step : 0 }, still, ramps, Math.sin(tilt), Math.cos(tilt));
+  const land = Land.draw({ w, h, tiles: art.tiles, ...strip, steep: art.steep, base: art.base, tile: (x, y) => cell(x, y).tile, hill: (x, y) => high.length ? +high[y][x] * step : 0 }, still, ramps, Math.sin(tilt), Math.cos(tilt));
+  const edge = strip && things.some(t => t.n < 3 * w || t.n >= (2 + STRIP - 1) * w);
   for (const t of things) { t.alt = Math.round(land.altAt(t.x * 2, t.y * 2)); if (!objects[t.id].live) t.pic = objects[t.id].picture(t.paint, 0, t.turn); }
-  return { name, w, h, chars, flags, things, marks, land };
+  return { name, w, h, chars, flags, things, marks, land, edge, level: strip ? strip.level : 0 };
 }
 
 // ---- letters ---------------------------------------------------------------------------------------------------
@@ -225,12 +286,14 @@ function main() {
   const rampEnd = ART_FIRST + pinned.length;
   if (rampEnd > 81) fail("at most five ramps");
   const objects = Object.entries(art.objects || {}).map(([n, s]) => loadObject(n, s, dirs, art));
-  const levels = Object.entries(art.levels || {}).map(([n, f]) => buildLevel(n, path.join(game, f), art, objects, ramps));
+  // A level is its file, or { "file", "legend", "base" }: letters and a base tile of its own.
+  const levels = Object.entries(art.levels || {}).map(([n, f]) => typeof f === "string" ? buildLevel(n, path.join(game, f), art, objects, ramps) : buildLevel(n, path.join(game, f.file), { ...art, legend: { ...art.legend, ...f.legend }, base: f.base }, objects, ramps));
   const font = makeFont(lettersOf(game, process.env.SU_LANG === "en"));
 
   const count = new Map(), glow = [];
   for (const o of objects) for (const g of o.glow) if (!glow.includes(g)) glow.push(g);
   if (glow.length > UI_FIRST - GLOW_FIRST) fail(`${glow.length} glowing colours; the palette has room for ${UI_FIRST - GLOW_FIRST}`);
+  for (const t of Object.values(art.tiles || {})) if (t.style === "lava") for (const g of t.glow) if (!glow.includes(hex(g))) glow.push(hex(g));
   const see = (c, n) => { c &= 0xfcfcfc; count.set(c, (count.get(c) || 0) + n); };
   for (const o of objects) {
     for (const f of o.pics) for (const c of f.c) if (c >= 0 && !o.glow.has(c)) see(c, 1);
@@ -298,7 +361,7 @@ function main() {
   skins.forEach((k, i) => { const d = i * 32; k.at.forEach((v, j) => skinned.writeUInt32LE(v, d + j * 4)); skinned.writeUInt8(k.w, d + 24); skinned.writeUInt8(k.h, d + 25); skinned.writeUInt8(k.n, d + 26); });
   const atFrames = put(frames), atSkins = put(skinned);
 
-  const names = [...new Set(levels.flatMap(l => l.marks.map(m => m.mark)))].sort(), LH = 56;
+  const names = [...new Set(levels.flatMap(l => l.marks.map(m => m.mark)))].sort(), LH = 64;
   const heads = Buffer.alloc(levels.length * LH), objectBytes = size;
   levels.forEach((l, i) => {
     const order = l.things.sort((a, b) => a.n - b.n), th = Buffer.alloc(order.length * 8), tp = Buffer.alloc(order.length * 2), cells = Buffer.alloc((l.w * l.h + 1) * 2), g = l.land; let k = 0;
@@ -306,9 +369,9 @@ function main() {
     order.forEach((t, j) => { th.writeInt16LE(t.x, j * 8); th.writeInt16LE(t.y, j * 8 + 2); th.writeUInt8(t.id, j * 8 + 4); th.writeUInt8(t.paint, j * 8 + 5); th.writeUInt8(t.turn, j * 8 + 6); th.writeUInt8(t.alt, j * 8 + 7); tp.writeUInt16LE(objects[t.id].live ? 65535 : objects[t.id].first + t.pic, j * 2); });
     const mk = Buffer.alloc(l.marks.length * 8);
     l.marks.forEach((m, j) => { mk.writeInt16LE(m.x, j * 8); mk.writeInt16LE(m.y, j * 8 + 2); mk.writeUInt16LE(m.turn, j * 8 + 4); mk.writeUInt16LE(names.indexOf(m.mark), j * 8 + 6); });
-    const map = Buffer.alloc(g.view.length); g.view.forEach((c, j) => map[j] = c >= 0x1000000 ? c - 0x1000000 : index(c)); g.map = map;
-    [l.w, l.h, order.length, l.marks.length, g.W, g.H, g.top, 0].forEach((v, j) => heads.writeUInt16LE(v, i * LH + j * 2));
-    [put(l.chars), put(l.flags), put(cells), put(th), put(tp), put(mk), put(map, 16), put(g.low), put(g.mat), put(g.heights)].forEach((at, j) => heads.writeUInt32LE(at, i * LH + 16 + j * 4));
+    const map = Buffer.alloc(g.view.length); g.view.forEach((c, j) => map[j] = c >= 0x2000000 ? GLOW_FIRST + glow.indexOf(c - 0x2000000) : c >= 0x1000000 ? c - 0x1000000 : index(c)); g.map = map;
+    [l.w, l.h, order.length, l.marks.length, g.W, g.H, g.top, l.plan ? l.plan.length : 0].forEach((v, j) => heads.writeUInt16LE(v, i * LH + j * 2));
+    [put(l.chars), put(l.flags), put(cells), put(th), put(tp), put(mk), put(map, 16), put(g.low), put(g.mat), put(g.heights), l.plan ? put(l.plan) : 0, g.left || 0].forEach((at, j) => heads.writeUInt32LE(at, i * LH + 16 + j * 4));
   });
   const atLevels = put(heads), fb = Buffer.alloc(font.length * 32);
   font.forEach((g, i) => { fb.writeUInt16LE(g.cp, i * 32); fb.writeUInt8(g.adv, i * 32 + 2); g.rows.forEach((r, y) => fb.writeUInt16LE(r, i * 32 + 4 + y * 2)); });
@@ -329,9 +392,9 @@ function main() {
       const n = y * f.w + x, c = f.c[n] >= 0 ? (o.glow.has(f.c[n]) ? f.c[n] : palette[index(f.c[n])]) : -1, X = k * cell + 100 + f.x + x, Y = i * cell + 150 + f.y + y;
       if (c >= 0 && X >= k * cell && X < (k + 1) * cell && Y >= i * cell && Y < (i + 1) * cell) Buffer.from(rgb(c)).copy(img, (Y * W + X) * 3); } } });
     writePng(path.join(out, "sheet.png"), W, H, img);
-    for (const l of levels) { const px = Buffer.alloc(l.land.map.length * 3); l.land.map.forEach((c, i) => { const v = rgb(palette[c]); px[i * 3] = v[0]; px[i * 3 + 1] = v[1]; px[i * 3 + 2] = v[2]; }); writePng(path.join(out, `map-${l.name}.png`), l.land.W, l.land.H, px); }
+    for (const l of levels) { const px = Buffer.alloc(l.land.map.length * 3); l.land.map.forEach((c, i) => { const v = rgb(palette[c]); px[i * 3] = v[0]; px[i * 3 + 1] = v[1]; px[i * 3 + 2] = v[2]; }); writePng(path.join(out, `map-${l.name}.png`), l.land.W, l.land.map.length / l.land.W, px); }
   }
-  if (pack.length > MAX_BYTES) fail(`the pack is ${(pack.length / 1048576).toFixed(1)} MB; the limit is 5. Use a smaller level, or fewer paints, turns or objects`);
+  if (pack.length > MAX_BYTES) fail(`the pack is ${(pack.length / 1048576).toFixed(2)} MB; the limit is ${MAX_BYTES / 1048576}. Use a smaller level, or fewer paints, turns or objects`);
   fs.writeFileSync(path.join(out, "pack.bin"), pack);
   const list = (kind, names) => names.length ? `enum {\n${names.map((n, i) => `    ${kind}_${n} = ${i},`).join("\n")}\n};\n` : "";
   fs.writeFileSync(path.join(out, "pack.h"), `// Written by tools/pack.js. Do not edit.\n#pragma once\n` + list("OBJ", objects.map(o => o.name)) + list("LEVEL", levels.map(l => l.name)) + list("MARK", names) +

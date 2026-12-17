@@ -30,14 +30,13 @@ static inline __attribute__((always_inline)) void copy_row(uint8_t *to, const ui
 
 // Eight rows of the map: colours as they are, heights for 4 x 4 px at a time.
 static void SU_HOT ground(su_view v, int y) {
-    const uint8_t *map = su_p.map + (v.y + y) * su_p.vw + v.x;
-    const int step = su_p.vw >> 2, off = v.x & 3, last = step - (v.x >> 2); int was = -1;
+    const int step = su_p.vw >> 2, off = v.x & 3, last = step + (su_p.left >> 2) - (v.x >> 2); int was = -1;
     uint32_t line[SU_PX_W / 4 + 1];
-    for (int r = 0; r < 8; r++, map += su_p.vw) {
-        copy_row(su_fb[y + r], map);
+    for (int r = 0; r < 8; r++) {
+        copy_row(su_fb[y + r], su_p.map + su_strip_row(v.y + y + r, 1) * su_p.vw + v.x);
         const int at = (v.y + y + r) >> 2;
         if (at == was) { copy_row(su_hb[y + r], su_hb[y + r - 1]); continue; }
-        const uint8_t *in = su_p.low + at * step + (v.x >> 2); was = at;
+        const uint8_t *in = su_p.low + su_strip_row(at, 4) * step + (v.x >> 2); was = at;
         for (int i = 0; i <= SU_PX_W / 4; i++) line[i] = in[i < last ? i : last - 1] * 0x01010101u;
         copy_row(su_hb[y + r], (const uint8_t *)line + off);
     }
@@ -64,12 +63,12 @@ static void SU_HOT grow(su_view v, int y) {
     // The blocks of the map do not start where the rows do: take those whose first row lies here.
     const int by = by0 + ((v.y + y) & 7 ? 1 : 0), top = by * 8 - v.y;
     if (top >= SU_PX_H || by * 8 >= su_p.vh) return;
-    const uint8_t *mat = su_p.mat + by * step;
+    const uint8_t *mat = su_p.mat + su_strip_row(by, 8) * step;
     const int wy = (int)(((int64_t)(by * 8 - su_p.top) * su_p.head->unsquash) >> 16);
     int near[PRESSED], count = 0, gust = 0; const unsigned ramps = su_p.head->ramp_end - 1u;
     bool blown = false;
     for (int i = 0; i < PRESSED; i++) if (pressed[i].age && su_abs(wy - pressed[i].y) < pressed[i].r) near[count++] = i;
-    for (int bx = v.x >> 3, end = (v.x + SU_PX_W + 7) >> 3; bx < end && bx < step; bx++) {
+    for (int bx = v.x >> 3, end = (v.x + SU_PX_W + 7) >> 3; bx < end && bx < step + (su_p.left >> 3); bx++) {
         const int m = mat[bx], left = bx * 8 - v.x;
         if (!(m & 7)) continue;
         unsigned h = mixed((unsigned)bx, (unsigned)by);

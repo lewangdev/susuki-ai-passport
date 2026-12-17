@@ -134,7 +134,7 @@ int main(int argc, char **argv) {
         fputs("The window is only there on macOS. Use --bench, --shot or --video.\n", stderr); return 2;
 #endif
     }
-    if (limit < 0) limit = bench ? 36000 : at >= 0 ? at + 2 : 60;
+    if (limit < 0) limit = bench ? 90000 : at >= 0 ? at + 2 : 60;
     FILE *film = NULL, *sound = NULL, *script = NULL, *log = NULL; char part[512], cmd[1600];
     if (video) {
         snprintf(part, sizeof part, "%s.part.mp4", video); snprintf(cmd, sizeof cmd, "%s.wav", video); if (!wav) wav = strdup(cmd);

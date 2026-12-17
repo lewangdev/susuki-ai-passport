@@ -1,0 +1,2200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rivet Coast · Harbour scenery · Sprite Stack Viewer</title>
+<style>
+/* Layout idea: a square pixel stage on the left, a narrow control rail on the right, the slice sheet as a strip underneath. */
+:root {
+  --bg: #e6e9e2;
+  --panel: #f4f6f1;
+  --ink: #1c2421;
+  --muted: #5a6660;
+  --line: #c9cfc6;
+  --accent: #1c6f8c;
+  --ground: #1a1f27;
+  --ground-line: #232a34;
+  --font-display: "Silkscreen", "Courier New", monospace;
+  --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #161b1e;
+    --panel: #1e2529;
+    --ink: #e4e9e5;
+    --muted: #93a09a;
+    --line: #323c41;
+    --accent: #62bcd9;
+    --ground: #151a21;
+    --ground-line: #1e252e;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #161b1e;
+  --panel: #1e2529;
+  --ink: #e4e9e5;
+  --muted: #93a09a;
+  --line: #323c41;
+  --accent: #62bcd9;
+  --ground: #151a21;
+  --ground-line: #1e252e;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.45;
+}
+.wrap {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 24px 16px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+header { display: flex; flex-direction: column; gap: 4px; }
+h1 {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 22px;
+  letter-spacing: 0.02em;
+  margin: 0;
+  text-wrap: balance;
+}
+header p { margin: 0; color: var(--muted); max-width: 65ch; }
+.bench {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 20px;
+  align-items: start;
+}
+@media (max-width: 760px) {
+  .bench { grid-template-columns: minmax(0, 1fr); }
+}
+.stage { position: relative; aspect-ratio: 1; background: var(--ground); border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+  touch-action: none;
+  cursor: ew-resize;
+}
+.stage canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+.stage:focus-visible, button:focus-visible, input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.readout {
+  position: absolute;
+  left: 10px;
+  bottom: 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 3px 7px;
+  pointer-events: none;
+}
+.rail {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field .top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+label, .label { font-weight: 500; }
+output {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.hint { color: var(--muted); font-size: 13px; margin: 0; }
+input[type="range"] { width: 100%; accent-color: var(--accent); margin: 0; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+button {
+  font: inherit;
+  font-weight: 500;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.check { display: flex; gap: 8px; align-items: center; }
+.check input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
+.swatch {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+}
+.swatch[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sheet {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+h2 { font-size: 15px; font-weight: 600; margin: 0; }
+.sheet-scroll { overflow-x: auto; }
+.sheet-scroll canvas {
+  display: block;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  background: var(--ground);
+  border-radius: 3px;
+}
+.ticks {
+  display: grid;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted);
+  text-align: center;
+  margin-top: 4px;
+}
+.stage canvas { image-rendering: pixelated; }
+.rail { gap: 24px; }
+.swatch { width: 40px; height: 40px; }
+h1 { font-weight: bold; }
+.row button[aria-pressed="true"]:not(.swatch) { background: var(--accent); color: var(--panel); }
+#night { width: 18px; height: 18px; accent-color: var(--accent); }
+.sheet { min-width: 0; }
+#objects { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px; }
+#objects button { padding:5px 2px; font-size:13px; }
+.rail { gap:14px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Rivet Coast · Harbour scenery</h1>
+    <p id="intro">Drag to turn the model. The opening view shows the south face turned 15°.</p>
+  </header>
+
+  <div class="bench">
+    <div class="stage" id="stage" tabindex="0" role="img" aria-label="Sprite-stacked object. Drag or use the left and right arrow keys to turn it.">
+      <canvas id="view" width="64" height="64"></canvas>
+      <div class="readout" id="readout">covers 0 x 0 px</div>
+    </div>
+
+    <div class="rail">
+      <div class="field">
+        <span class="label">Object</span>
+        <div class="row" id="objects"></div>
+      </div>
+
+      <div class="field">
+        <div class="top"><label for="turn">Turn</label><output id="turnOut" for="turn">0°</output></div>
+        <input type="range" id="turn" min="0" max="359" step="1" value="0">
+        <div class="row">
+          <button type="button" id="spin" aria-pressed="false">Spin</button>
+          <button type="button" id="reset">Reset</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <div class="top"><label for="night">Night view</label><input id="night" type="checkbox" autocomplete="off"></div>
+        <p class="hint">40° camera · Drag to turn or use the arrow keys.</p>
+      </div>
+      <div class="field">
+        <span class="label" id="paintLabel">Paint</span>
+        <div class="row" id="paints"></div>
+      </div>
+    </div>
+  </div>
+
+  <section class="sheet">
+    <h2>Slice sheet</h2>
+    <p class="hint" id="sheetHint"></p>
+    <div class="sheet-scroll">
+      <canvas id="sheet" width="360" height="43"></canvas>
+      <div class="ticks" id="ticks"></div>
+    </div>
+  </section>
+</div>
+
+<script>
+//CORE-START
+var W = 12, H = 12, COUNT = 9, VIEW = 64;
+var HEIGHT = null;   // optional per-pixel height buffer (slice index + 1), filled by drawSlice for lightStack
+
+function makeSheet(w, h, count) {
+  var data = new Uint8ClampedArray(w * count * h * 4);
+  function set(z, x, y, c) {
+    if (x < 0 || y < 0 || x >= w || y >= h || z < 0 || z >= count) return;
+    var i = (y * w * count + z * w + x) * 4;
+    data[i] = c[0]; data[i + 1] = c[1]; data[i + 2] = c[2]; data[i + 3] = 255;
+  }
+  return { data: data, width: w * count, height: h, set: set };
+}
+
+// The origin is between the two central columns. x is a signed column index
+// (-1 and 0 at the centre), y runs from the back to the front, z from the road up.
+const HEAD = [255,233,163], TAIL = [232,52,44], WARM = [255,206,130], AMBER = [255,196,96];
+const IVORY = [255,231,172], ALLOY = [208,223,232], STEEL = [117,139,161],
+      TYRE = [47,46,61], RUBBER = [62,67,82], INK = [54,74,94],
+      GLASS = [49,90,123], SKY = [94,169,200], GLINT = [172,223,230],
+      GOLD = [250,164,54];
+const abs = Math.abs, max = Math.max, min = Math.min, hypot = Math.hypot;
+const between = (n,l,h) => n >= l && n <= h;
+const outer = x => x < 0 ? -1-x : x;
+
+// Rounded rectangle signed distance, measured to the centres of the edge voxels.
+function contour(u,v,u0,u1,v0,v1,r) {
+  const a = max(u0-u,u-u1)+r, b = max(v0-v,v-v1)+r;
+  return hypot(max(0,a),max(0,b)) + min(0,max(a,b)) - r;
+}
+function panel(u,v,u0,u1,v0,v1,r=1) {
+  return contour(u,v,u0,u1,v0,v1,r) < .48;
+}
+// Setback at the end of a circular fillet.
+function fillet(d,r) {
+  return d >= r ? 0 : r - Math.sqrt(max(0,d*(2*r-d)));
+}
+function studio(extra,palette=new Map()) {
+  const S = makeSheet(W,H,COUNT);
+  S.emissive = [HEAD,TAIL];
+  if (extra) S.emissive.push(extra);
+  function volume(x0,x1,y0,y1,z0,z1,material) {
+    for (let z=z0;z<=z1;z++) for (let y=y0;y<=y1;y++) for (let x=x0;x<=x1;x++) {
+      const c = material(x,y,z,outer(x));
+      if (c) S.set(z,x+W/2,y,palette.get(c) || c);
+    }
+  }
+  function body(z0,z1,material) { volume(-W/2,W/2-1,0,H-1,z0,z1,material); }
+  // Independent corner radii allow shallow pressings and domed roofs.
+  function box(x0,x1,y0,y1,z0,z1,r,c) {
+    const rx=min(r,(x1-x0)/2), ry=min(r,(y1-y0)/2), rz=min(r,(z1-z0)/2);
+    volume(x0,x1,y0,y1,z0,z1,(x,y,z,a)=>{
+      const dx=max(0,rx-min(x-x0,x1-x))/(rx+.48), dy=max(0,ry-min(y-y0,y1-y))/(ry+.48),
+            dz=max(0,rz-min(z-z0,z1-z))/(rz+.48);
+      if (dx*dx+dy*dy+dz*dz <= 1) return typeof c === 'function' ? c(x,y,z,a) : c;
+    });
+  }
+  function pair(a0,a1,...args) { box(a0,a1,...args); box(-a1-1,-a0-1,...args); }
+  return { S,body,volume,box,pair };
+}
+
+// Arch lips follow the wheel until the spring line, then drop vertically.
+// The wheel well is solid at its back. Each rubber shoulder rounds off into a dished rim.
+function runningGear(M,b,axles,r,paint) {
+  const hub = r-.5;
+  function arch(y,z) {
+    const d = min(abs(y-axles[0]),abs(y-axles[1]));
+    return hypot(d,max(0,z-hub))-r;
+  }
+  function shell(a,y,z,width,c) {
+    const d=arch(y,z);
+    if (d < 1.1 && a >= b-7) return;
+    if (d < 1.1) return RUBBER;
+    if (d < 2.95 && a >= b-3 && a < b+1) return d<1.65 ? STEEL : paint;
+    if (a < width) return c;
+  }
+  M.box(4-b,b-5,5,H-6,4,8,2,TYRE);
+  for (const yc of axles) {
+    M.pair(b-8,b,yc-r,yc+r,0,2*r-1,0,(x,y,z,a)=>{
+      const d=hypot(y-yc,z-hub), edge=a-(b-2);
+      if (d>r-.1 || (edge===1 && d>r-1.6) || (edge===2 && d>r*.29)) return;
+      if (d>r*.63) return TYRE;
+      if (edge>0 && d>r*.57) return;
+      if (d<r*.29) return edge===2 ? ALLOY : IVORY;
+      if (d<r*.43) return STEEL;
+      return ALLOY;
+    });
+  }
+  return shell;
+}
+
+function bumpers(M,b,high=8,rearPlate=true) {
+  for (const front of [false,true]) {
+    const y=front?H-5:0;
+    M.box(-b,b-1,y,y+4,high-3,high,1.6,(x,t,z,a)=>{
+      if (between(a,b-8,b-6) || z===high-3) return RUBBER;
+      return ALLOY;
+    });
+    if (front || rearPlate) M.box(-5,4,y+(front?2:0),y+(front?4:2),high-2,high+1,1,(x,t,z,a)=>
+      z===high-1 && (a===1 || a===3) ? INK : GOLD);
+  }
+}
+function mirrors(M,b,y,z,c) {
+  M.pair(b-3,W/2-2,y,y+2,z-1,z,0, RUBBER);
+  M.pair(W/2-4,W/2-1,y-1,y+2,z,z+4,1.4,(x,t,h)=>t===y-1?ALLOY:h===z?RUBBER:c);
+}
+function roundLamps(M,pitch,level,r) {
+  M.volume(-pitch-r-1,pitch+r,H-6,H-2,level-r,level+r,(x,y,z,a)=>{
+    const d=hypot(a-pitch,(z-level)*.92);
+    if (d>r+.25 || (d>r-.25 && y===H-2)) return;
+    return d<=r-1.05 ? HEAD : ALLOY;
+  });
+}
+function rearLights(M,b,lo,hi) {
+  M.pair(b-6,b-3,1,4,lo,hi,1,(x,y,z)=>z===hi?GOLD:z===lo+2?ALLOY:TAIL);
+}
+// Two streaks across blue safety glass and a narrow reflected sky band.
+function pane(u,v,width) {
+  const q = Math.floor(u+v*.72+width);
+  if (q===9 || q===10 || q===width*2+1) return GLINT;
+  if (between(q,5,8) || q===13 || between(q,2*width-2,2*width) || v===8) return SKY;
+  return GLASS;
+}
+function envelope(u,z,ink) {
+  const a=abs(u);
+  if (a>9 || z<0 || z>11) return;
+  const flap=4+a*.74;
+  if (abs(z-flap)<1.05 || (z<4 && abs(a+z-8.6)<.8)) return ink;
+  return IVORY;
+}
+
+function buildMailVan(p) {
+  const M=studio(null,new Map([[INK,TYRE]])), {box,pair,body,volume}=M, A=p.a, seam=p.seam, b=19;
+  const arch=runningGear(M,b,[15,62],7,A), enamel=p.press;
+  // Broad cheeks, a short curved scuttle, a raked screen, and a slightly
+  // narrower load box above the waist. Cut the reveals into the shell.
+  body(6,33,(x,y,z,a)=>{
+    const shoulder=fillet(33-z,4), toe=fillet(z-6,2.5);
+    const nose = z<19 ? 76-fillet(18-z,4) : 72-(z-19)*.43;
+    const back = 2+shoulder+toe;
+    const edge = b-.35-shoulder-toe-max(0,z-18)*.133;
+    const corner = fillet(min(y-back,nose-y),z<19?5:4);
+    if (y<back-.45 || y>nose+.45) return;
+    let width=edge-corner, c=A;
+    if (between(z,14,16) && y<72) { c=IVORY; if (y>4 && y<70) width+=z===16?1.2:.65; }
+    if (between(z,19,31) && y>59 && a<15 && panel(x,z,-15,14,19,31,2)) {
+      const depth=nose-y;
+      if (depth<.65) return;
+      c=pane(x,z-19,15);
+      if (z===19 || (z===20 && (between(x,-12,-4) || between(x,2,10)))) c=TYRE;
+    } else if (y<=5) {
+      if (a===0 || a===14 || z===9 || z===31) c=seam;
+      if (a===0 && y===2 && !between(z,18,29)) return;
+      if (a<14 && z>9 && z<31) {
+        if (y===2 && z<18) return;
+        c=envelope(x+.5,z-18,seam) || c;
+      }
+    } else if (a>12) {
+      if (panel(y,z,45,Math.floor(nose)-5,19,30,2)) {
+        width-=1.35;
+        c=y===59 ? RUBBER : pane(y-55,z-19,10);
+      } else if (panel(y,z,7,40,18,31,2)) {
+        width-=.55;
+        c=envelope(y-23,z-19,seam)||enamel;
+      }
+      if (y===6 || y===42 || (y===68 && z<18) || z===8) c=seam;
+      if (y===43 && z>9 && z<31) width-=1;
+    }
+    if (y>69 && z===17 && a<12) c=seam;
+    return arch(a,y,z,width,c);
+  });
+  // Pressed roof skin with rolled rain gutters, ribs and the front peak.
+  box(-18,17,2,67,31,34,3,A);
+  box(-15,14,5,64,33,35,2,A);
+  box(-14,13,63,68,31,32,1.5,A);
+  pair(17,18,6,63,31,32,1,seam);
+  pair(15,16,8,61,34,35,1,enamel);
+  for (let x=-11;x<=10;x+=5) box(x,x+1,7,55,35,36,1,enamel);
+  pair(11,13,60,65,33,34,1,ALLOY);
+  // Door furniture and sliding track.
+  pair(18,20,45,50,17,18,1,ALLOY);
+  pair(17,19,36,39,16,18,1,ALLOY);
+  pair(18,19,12,36,11,12,1,seam);
+  pair(17,19,27,51,6,7,1,STEEL);
+  pair(17,18,28,50,8,9,1,enamel);
+  pair(18,19,7,10,18,19,1,STEEL);
+  for (const z of [12,27]) pair(12,15,1,4,z,z+1,1,STEEL);
+  box(-4,3,1,4,15,16,1,ALLOY);
+  box(-5,4,1,4,10,13,1,(x,y,z,a)=>z===11 && a!==2?RUBBER:GOLD);
+  // Louvered radiator, inset vents, raised chrome bezels and bullnose bumper.
+  box(-9,8,75,77,9,15,2,(x,y,z)=>z===12 || z===15 ? STEEL : TYRE);
+  box(-7,6,76,78,14,15,1,ALLOY);
+  pair(4,12,70,73,17,18,1,(x,y,z,a)=>a%3?seam:A);
+  for (const x of [-12,2]) {
+    box(x,x+8,70,71,19,20,1,TYRE);
+    box(x+6,x+9,70,71,20,21,1,RUBBER);
+  }
+  roundLamps(M,12,12,4);
+  pair(16,18,70,73,12,13,1,GOLD);
+  rearLights(M,20,9,15);
+  bumpers(M,b,8,false);
+  mirrors(M,b,66,20,A);
+
+  // The rack is built from three crossbars under the load and a raised hoop.
+  for (const y of [9,26,43]) {
+    pair(12,15,y,y+2,33,38,1,STEEL);
+    box(-15,14,y,y+2,35,36,1,IVORY);
+  }
+  pair(14,15,8,46,38,39,1,IVORY);
+  for (const y of [8,45]) box(-15,14,y,y+1,38,39,1,IVORY);
+  const kraft=[189,112,55], string=[114,63,41];
+  function parcel(l,r,back,front,top,paper) {
+    const cx=Math.floor((l+r)/2), cy=Math.floor((back+front)/2);
+    box(l,r,back,front,36,top,1.4,(x,y,z)=>{
+      if (x===cx || y===cy) return string;
+      if (z===top && y===front-2 && x>=cx+3 && x<r) return kraft;
+      if (x===cx+1 || y===cy+1) return IVORY;
+      if (z===top && between(x,l+2,cx-1) && between(y,back+2,back+5))
+        return y===back+3 && x<cx-2 ? STEEL : ALLOY;
+      if (abs(x-r)<2 && z===top-1 && y>cy) return kraft;
+      return paper;
+    });
+    box(cx-2,cx+2,cy-2,cy+2,top,top+1,1,(x,y)=>abs(x-cx)===abs(y-cy)?string:IVORY);
+  }
+  parcel(-13,1,11,31,44,kraft);
+  parcel(3,12,13,29,42,GOLD);
+  // Bound canvas roll with coiled ends.
+  volume(-13,12,33,43,36,45,(x,y,z,a)=>{
+    const d=hypot(y-38,z-40);
+    if (d>4.55) return;
+    if (between(a,7,8)) return IVORY;
+    if (a===12 && (d<1.4 || d>3 && d<4)) return TYRE;
+    if (y===40 && z>=42 && a%3===0) return STEEL;
+    return (y===36 || y===37) && z>=42 ? SKY : GLASS;
+  });
+  box(9,12,54,57,34,37,1,RUBBER);
+  for(let z=36;z<=45;z++) {
+    const y=55-Math.floor((z-36)*.20);
+    box(10,11,y,y+1,z,z,0,z>43?ALLOY:TYRE);
+  }
+  return M.S;
+}
+
+
+// A short, high-backed hatch and a longer three-box taxi. The windshields
+// follow separate profiles so that the taxi has room for a boot lid.
+function buildTownCar(p) {return saloon(p,false);}
+function buildTaxi(p) {return saloon(p,true);}
+function saloon(p,taxi) {
+  const M=studio(taxi?AMBER:null), {box,pair,body}=M, b=18, A=p.a, trim=p.trim;
+  const rear=taxi?15:13, front=H-15, roof=taxi?29:31, post=taxi?37:32;
+  const arch=runningGear(M,b,[rear,front],7,A);
+  // Swelled front wings and rear quarters. The bonnet rolls down into the grille.
+  body(5,19,(x,y,z,a)=>{
+    const end=min(y-2,H-3-y), roll=fillet(z-5,3);
+    const wing=abs(a-12)<4 ? 1 : 0;
+    const drop=max(0,y-(H-20)), boot=max(0,(taxi?17:9)-y);
+    const deck=18+wing*.7-drop*drop*.01-boot*boot*.009-fillet(17.5-a,4);
+    if (z>deck+.4 || end<roll-.4) return;
+    const waist=fillet(19-z,3), curve=fillet(end,taxi?5:7);
+    let width=b-.5-curve-roll-waist-.75*Math.sin(Math.PI*max(0,min(1,(y-rear)/(front-rear))));
+    let c=A;
+    if (taxi && a>=15 && between(z,12,17) && y>10 && y<H-10) {
+      c=(Math.floor((y+1)/3)+Math.floor(z/3))%2 ? TYRE : IVORY;
+    }
+    if (a>=14 && (y===post || y===rear+2 || y===front-3) && z>7) {c=p.seam;width-=.6;}
+    if (z===9 && y>rear+6 && y<front-6) c=ALLOY;
+    if (a===10 && y>H-21 && z>=15 && y<H-6) c=p.seam;
+    if (a<12 && y===H-7 && z>=15) c=p.seam;
+    if (a<12 && y===(taxi?6:4) && z>12) c=p.seam;
+    return arch(a,y,z,width,c);
+  });
+  body(17,roof,(x,y,z,a)=>{
+    const h=z-17, crown=fillet(roof-z,4);
+    const back=(taxi?14:5)+h*(taxi ? .86 : .59)+crown;
+    const nose=H-18-h*(taxi?1.08:.93)-crown;
+    if (y<back-.4 || y>nose+.4) return;
+    let width=16.9-h*.217-crown-fillet(min(y-back,nose-y),4.5);
+    let c=taxi && z>=roof-3?trim:A;
+    const top=roof-4, limit=14-.15*h;
+    if (between(z,19,top)) {
+      const edge=(z===19 || z===top)?1:0;
+      if (a<limit-edge && (y>=nose-5 || y<=back+5)) {
+        if (min(nose-y,y-back)<.6) return;
+        c=pane(x,z-19,13);
+        if (z===19) c=RUBBER;
+      } else if (a>10 && y>=back+4+edge && y<=nose-4-edge) {
+        width-=1.05;
+        c=abs(y-post)<1.5 || (!taxi && y===19) ? TYRE : pane(y-(y<post?post-10:post+9),z-19,9);
+      }
+    }
+    if (z===18 && a>12 && y>back+3 && y<nose-3) { c=ALLOY;width+=.65; }
+    if (a<width) return c;
+  });
+  // Hood stampings, bright belt moulding, door pulls and foot strip.
+  pair(15,17,rear+5,rear+9,16,17,1,ALLOY);
+  pair(15,17,post+3,post+7,16,17,1,ALLOY);
+  pair(15,17,rear+8,front-8,6,7,1,RUBBER);
+  mirrors(M,b,H-25,18,A);
+  if (taxi) {
+    box(-8,7,35,42,28,30,1.5,TYRE);
+    box(-7,6,36,41,30,35,2.8,(x,y,z,a)=>{
+      if (a===6 || z===30) return STEEL;
+      if (z===35 && a>4) return;
+      return z===31 && a===3 ? TYRE : AMBER;
+    });
+    pair(9,10,23,44,28,29,1,trim);
+    box(-15,14,H-5,H-2,9,14,1.5,(x,y,z,a)=>{
+      if (a<7) return a%2 ? STEEL : RUBBER;
+      if (z===9 || z===14) return ALLOY;
+      return a>12? GOLD : HEAD;
+    });
+    box(-14,13,3,5,16,17,1,A);
+    box(-14,13,1,4,10,14,1,(x,y,z,a)=>a>7?(a===11?IVORY:TAIL):a>5?ALLOY:TYRE);
+  } else {
+    // A smoked glass tilt panel in the crown of the hatch.
+    box(-11,10,27,40,30,31,2,(x,y,z,a)=>{
+      if (a>9 || y===27 || y===40) return STEEL;
+      return pane(x,y-27,11);
+    });
+    box(-12,11,10,13,27,28,1.5,A);
+    box(-8,7,H-5,H-2,9,13,2,(x,y,z)=>z===12?ALLOY:TYRE);
+    roundLamps(M,11,12,4);
+    rearLights(M,b+1,10,17);
+    box(-6,5,1,4,12,13,1,ALLOY);
+  }
+  bumpers(M,b);
+  return M.S;
+}
+
+function buildKeiTruck(p) {
+  const M=studio(null,new Map([[INK,TYRE],[RUBBER,TYRE],[IVORY,ALLOY],[GLINT,ALLOY]])),
+        {body,volume,pair,box}=M, b=17, A=p.a, stripe=p.trim;
+  const arch=runningGear(M,b,[15,62],7,A);
+  // Exposed ladder chassis under the bed, with the cab arched over the front wheels.
+  body(6,34,(x,y,z,a)=>{
+    if (y<2 || y>74) return;
+    if (y<46) {
+      if (z>15) return;
+      const rail=z>=12, width=rail?16.9:12;
+      return arch(a,y,z,width,rail?A:TYRE);
+    }
+    const crown=fillet(34-z,4), toe=fillet(z-6,3);
+    const nose=74-(z>17 ? 2.2+(z-17)*.34 : fillet(17-z,3.5))-crown;
+    const back=46+crown;
+    let width=b-.5-toe-crown-fillet(min(y-back,nose-y),3.6)-max(0,z-18)*.055;
+    if (y<back-.35 || y>nose+.35) return;
+    let c=between(z,14,17)?stripe:A;
+    if (a<13 && z>=19 && z<=31 && (y>61 || y<51)) {
+      if (min(y-back,nose-y)<.65) return;
+      c=z===19?TYRE:pane(x,z-19,13);
+    } else if (a>=11 && panel(y,z,50,Math.floor(nose)-4,19,30,2)) {
+      width-=1.3;
+      c=y===60?RUBBER:pane(y-58,z-19,8);
+    } else if (a>12 && (y===48 || (y===66 && z<18))) c=STEEL;
+    return arch(a,y,z,width,c);
+  });
+  box(-16,15,45,68,31,35,3,A);
+  pair(14,15,48,65,34,35,1,stripe);
+  box(-13,12,65,68,31,32,1,stripe);
+  for(let x=-10;x<=10;x+=5) box(x,x+1,48,58,35,36,1,A);
+  pair(15,17,50,54,16,17,1,ALLOY);
+  mirrors(M,b,64,20,stripe);
+  box(-14,13,72,76,9,14,1.4,(x,y,z,a)=>{
+    if(a>=8) return a===13?GOLD:z===14?ALLOY:HEAD;
+    return z===10 || z===12 ? STEEL:TYRE;
+  });
+  pair(12,16,2,5,8,12,1,(x,y,z)=>z===12?GOLD:TAIL);
+  bumpers(M,b);
+
+  // Hinged drop sides, capped uprights and a separate cab guard.
+  pair(15,16,2,45,14,21,1,(x,y,z)=>z===16?stripe:A);
+  box(-16,15,2,4,14,21,1,(x,y,z)=>z===16?stripe:A);
+  for(const y of [4,22,42]) pair(15,17,y,y+2,12,21,1,(x,t,z)=>z===13 || z===20?STEEL:A);
+  pair(8,11,1,3,12,15,1,STEEL);
+  pair(13,14,43,45,19,37,1,stripe);
+  box(-15,14,43,45,35,37,1,stripe);
+  pair(11,14,42,45,36,39,1,STEEL);
+  // Slatted produce crates. End grain, mortises and two sizes of nail.
+  const wood=[183,108,54], pine=[230,164,81], grain=[136,77,47];
+  function crate(l,y,top,lid) {
+    const r=l+13, f=y+17;
+    box(l,r,y,f,16,top,1,(x,t,z)=>{
+      const dx=min(x-l,r-x), dy=min(t-y,f-t);
+      if (dx>=2 && dy>=2 && z>17) return;
+      if (dx<2 && dy<2) return z===top && dx===dy?grain:pine;
+      if (z===top) return pine;
+      if (z===top-2 && dy<2 && between(dx,5,7)) return grain;
+      if (z%4===0) return grain;
+      return z%4===1?pine:wood;
+    });
+    if (lid) {
+      box(l,r,y,f,top-1,top,1,(x,t,z)=> (t-y)%4===0?grain:wood);
+      for (const k of [l+1,r-2]) box(k,k+1,y,y+17,top,top+1,0,(x,t,z)=>t===y+1||t===f-1?STEEL:pine);
+      box(l+4,l+8,y+3,y+8,top,top+1,1,(x,t,z)=>t===y+5 && x>l+4?stripe:IVORY);
+    }
+  }
+  // A folded head and five cupped outer leaves. Spiral veins are part of
+  // the cabbage, independent of world light and vehicle heading.
+  const leaf=[58,137,65], lime=[151,206,72], vein=[213,231,121];
+  function cabbage(cx,cy,cz,r,phase) {
+    volume(cx-r-1,cx+r+1,cy-r-1,cy+r+1,cz-r,cz+r+1,(x,y,z)=>{
+      const u=(x-cx)/r, v=(y-cy)/r, h=(z-cz)/r, rho=hypot(u,v);
+      const angle=Math.atan2(v,u)+phase, fold=Math.cos(angle*5+rho*3);
+      if (hypot(rho,h*.97)<.81+.055*Math.cos(angle*3+h*3)) {
+        return Math.cos(3*angle+rho*5)>.6?vein:lime;
+      }
+      if (rho<1.02+.12*fold && h<.74+.21*fold-rho*.42 && h>rho*1.4-1.66)
+        return fold>.68?lime:leaf;
+    });
+  }
+  crate(-14,5,25,false); crate(0,5,28,true);
+  crate(-14,24,27,false); crate(0,24,24,false);
+  cabbage(-8,9,25,5,1); cabbage(-7,17,25,6,3);
+  cabbage(-8,29,28,6,4); cabbage(-6,37,28,5,2);
+  cabbage(7,28,25,5,0); cabbage(7,36,25,6,3);
+  return M.S;
+}
+
+function buildBus(p) {
+  const M=studio(WARM), {body,pair,box}=M, b=23, red=p.trim, cream=p.a;
+  const arch=runningGear(M,b,[24,92],9,red);
+  // Sash windows above a continuous belt. The kerb side has two
+  // double folding doors with deep footwells and steel steps.
+  const bays=[7,20,33,46,59,72,85,98];
+  function folding(x,y) {
+    return x<0 && (between(y,32,45) || between(y,98,111));
+  }
+  body(6,48,(x,y,z,a)=>{
+    const top=fillet(48-z,7), bottom=fillet(z-6,3.5);
+    const back=2+bottom+top, front=115-top-bottom-max(0,z-24)*.105;
+    const end=min(y-back,front-y);
+    if (end<-.42) return;
+    const corner=fillet(end,8.5);
+    let width=b-.5-top-bottom-corner-max(0,z-22)*.053;
+    let c=z<22?red:cream;
+    if (between(z,18,19)) c=cream;
+    if (between(z,22,23)) {width+=.88;c=ALLOY;}
+    if (between(z,41,42)) c=red;
+    if (a>=16 && y>6 && y<112) {
+      const door=folding(x,y);
+      if (door && z<40) {
+        const t=(y-(y<50?32:98))%7;
+        width-=t===0?1.8:1;
+        c=t===0 ? RUBBER : cream;
+        if (between(t,1,5) && (between(z,24,38) || between(z,12,20))) c=z<24?GLASS:WARM;
+        if (z<10) c=STEEL;
+      } else if (between(z,25,39)) {
+        const bay=Math.floor((y-7)/13), u=y-bays[bay];
+        if (panel(u,z,0,10,25,39,2)) {
+          width-=1.55;
+          const curtain=(u<2 || u>8) && (z>35 || z<29) && bay%3!==1;
+          c=curtain?GOLD:WARM;
+          if (z===35) {width+=.9;c=STEEL;}
+          if (z<=27 && (u<4 || (bay%2===0 && u>6))) c=INK;
+          if (bay===2 || bay===5 || (bay===6 && x>0)) {
+            const head=bay===5 ? 6 : 4;
+            if (hypot(u-head,z-30)<2.2 || (z<29 && abs(u-head)<3)) c=INK;
+          }
+          if (z===39) c=GOLD;
+        }
+      } else if (z<18 && y>34 && y<81) {
+        if (y===36 || y===56 || y===78 || z===9) c=p.seam;
+        if (between(z,13,14) && (between(y,45,48) || between(y,65,68))) c=STEEL;
+      }
+      if (!door && z<16 && between(y,7,15) && z%3===0) {width-=1;c=TYRE;}
+    }
+    if (y>106 && a<18 && panel(x,z,-18,17,23,39,3)) {
+      if (front-y<1 && a>0) return;
+      c=a===0?cream:pane(x,z-23,16);
+      if (z===23 || (z===25 && a>4 && a<14)) c=TYRE;
+    }
+    if (y<11 && panel(x,z,-17,16,25,38,3)) {
+      if (y-back<1 && a>0) return;
+      c=a===0 || z===35?STEEL:WARM;
+      if (z===25 && a>4) c=INK;
+    }
+    if (y<7 && z>=11 && z<=17 && a<13 && z%3===1) c=p.seam;
+    return arch(a,y,z,width,c);
+  });
+  // Rounded barrel roof, rain rails, two pressed hatches and a louvered fan cowl.
+  body(41,49,(x,y,z,a)=>{
+    const side=fillet(22-a,8), end=fillet(min(y-2,113-y),9);
+    if (a>22 || y<2 || y>113 || z>49-side-end+.45) return;
+    if (contour(x,y,-23,22,2,113,9)>.2) return;
+    return z===41?red:cream;
+  });
+  pair(21,22,10,105,41,42,1,red);
+  pair(15,16,12,102,46,49,1,cream);
+  for (const y of [9,34,57,78,102]) pair(16,18,y,y+2,46,48,1,STEEL);
+  for(const y of [40,81]) {
+    box(-11,10,y,y+14,48,50,2,STEEL);
+    box(-10,9,y+1,y+13,50,51,2,cream);
+    pair(7,8,y+4,y+10,51,52,1,STEEL);
+    box(-6,5,y+4,y+10,51,52,1,(x,t,z,a)=>t===y+10?STEEL:ALLOY);
+  }
+  box(-13,12,10,32,48,52,3,(x,y,z,a)=>z===49?red:cream);
+  for (let y=14;y<=27;y+=3) box(-9,8,y,y+1,52,53,1,STEEL);
+  for(let x=-10;x<=10;x+=5) box(x,x+1,59,76,49,50,1,cream);
+  // Destination blinds and wraparound front apron.
+  box(-12,11,110,114,39,46,2,(x,y,z,a)=>{
+    if(z===46 || z===39 || a>10) return red;
+    if(between(z,41,44) && (between(x,-8,-6) || between(x,-3,7) && z!==42)) return WARM;
+    return INK;
+  });
+  box(-10,9,112,116,11,17,2,(x,y,z,a)=>z%2===0?STEEL:TYRE);
+  pair(11,18,111,115,11,19,2,cream);
+  roundLamps(M,14,15,4);
+  rearLights(M,22,11,19);
+  pair(11,17,1,4,40,42,1,red);
+  pair(16,18,5,8,42,45,1,GOLD);
+  box(-6,5,1,3,19,22,1,INK);
+  mirrors(M,b,108,28,red);
+  bumpers(M,b,10);
+  for(const y of [32,98]) {
+    box(-24,-18,y,y+13,5,8,1,(x,t,z)=>z===8?ALLOY:TYRE);
+    if (y===98) box(-23,-17,110,114,6,9,1.8,ALLOY);
+    box(-23,-20,y+6,y+7,11,38,1,RUBBER);
+  }
+  return M.S;
+}
+// Records how far each slice's pixels reach from the slice centre, so drawSlice can skip the empty space around them.
+function measureSheet(sheet, w, h, count) {
+  var hw = Math.floor(w / 2), hh = Math.floor(h / 2), rad = new Uint16Array(count);
+  for (var z = 0; z < count; z++) {
+    var m = 0;
+    for (var y = 0; y < h; y++) for (var x = 0; x < w; x++) {
+      if (!sheet.data[(y * sheet.width + z * w + x) * 4 + 3]) continue;
+      var dx = Math.max(Math.abs(x - hw), Math.abs(x + 1 - hw)), dy = Math.max(Math.abs(y - hh), Math.abs(y + 1 - hh));
+      if (dx * dx + dy * dy > m) m = dx * dx + dy * dy;
+    }
+    rad[z] = m ? Math.ceil(Math.sqrt(m)) + 1 : 0;
+  }
+  sheet.rad = rad;
+  return sheet;
+}
+
+// Draws one slice into buf (VIEW x VIEW RGBA) with nearest neighbor sampling.
+// transform = translate(pos) * translate(0, -lift) * scale(1, squash) * rotate(turn)
+function drawSlice(buf, sheet, z, px, py, turn, squash, lift, flat) {
+  var cos = Math.cos(turn), sin = Math.sin(turn);
+  var hw = Math.floor(W / 2), hh = Math.floor(H / 2);
+  var R = sheet.rad ? sheet.rad[z] : Math.ceil(Math.sqrt(W * W + H * H) / 2) + 1;
+  var cy = py - lift, data = sheet.data, sw = sheet.width;   // locals: the loop must not look these up per pixel
+  var y0 = Math.max(0, Math.floor(cy - R * squash)), y1 = Math.min(VIEW - 1, Math.ceil(cy + R * squash));
+  var x0 = Math.max(0, Math.floor(px - R)), x1 = Math.min(VIEW - 1, Math.ceil(px + R));
+  for (var y = y0; y <= y1; y++) {
+    var ey = (y + 0.5 - cy) / squash;
+    for (var x = x0; x <= x1; x++) {
+      var ex = x + 0.5 - px;
+      var sx = Math.floor(ex * cos + ey * sin + hw);
+      var sy = Math.floor(-ex * sin + ey * cos + hh);
+      if (sx < 0 || sy < 0 || sx >= W || sy >= H) continue;
+      var si = (sy * sw + z * W + sx) * 4;
+      if (data[si + 3] === 0) continue;
+      var di = (y * VIEW + x) * 4;
+      if (flat) {
+        if (buf[di + 3] === 0) { buf[di] = flat[0]; buf[di + 1] = flat[1]; buf[di + 2] = flat[2]; buf[di + 3] = flat[3]; }
+      } else {
+        buf[di] = data[si]; buf[di + 1] = data[si + 1]; buf[di + 2] = data[si + 2]; buf[di + 3] = 255;
+        if (HEIGHT) HEIGHT[y * VIEW + x] = z + 1;
+      }
+    }
+  }
+}
+
+// Static-stack interface for tools/export.js and its reference renders.
+function prepareSheet(s, w, h, count) {
+  return measureSheet(s, w, h, count);
+}
+function frameOf(s) { return s; }
+function blinkStack() {}
+function drawStack(buf, sheet, px, py, turn, squash, spacing) {
+  for (let z=0;z<COUNT;z++) {
+    drawSlice(buf, sheet, z, px, py, turn, squash, Math.round(z*spacing), null);
+  }
+}
+
+function outlineStack(buf, c) {
+  var mark = [];
+  for (var y = 0; y < VIEW; y++) for (var x = 0; x < VIEW; x++) {
+    var i = (y * VIEW + x) * 4;
+    if (buf[i + 3] === 255) continue;
+    if ((x > 0 && buf[i - 4 + 3] === 255) || (x < VIEW - 1 && buf[i + 4 + 3] === 255) ||
+        (y > 0 && buf[i - VIEW * 4 + 3] === 255) || (y < VIEW - 1 && buf[i + VIEW * 4 + 3] === 255)) mark.push(i);
+  }
+  for (var k = 0; k < mark.length; k++) {
+    var j = mark[k];
+    buf[j] = c[0]; buf[j + 1] = c[1]; buf[j + 2] = c[2]; buf[j + 3] = 254;
+  }
+}
+// Lighting pass, run on the finished frame. height holds slice index + 1 for every drawn pixel, 0 where empty.
+// The light comes from compass angle lightDeg in screen space (0 = top of the screen, 90 = right).
+// Tops stay at full brightness. Walls get brighter when the light is in front and darker when it is behind.
+// A pixel with something taller between it and the light is shaded; an edge that drops off toward the light is lit.
+// Colours listed in sheet.emissive stay full bright and spill a soft halo onto the hull and the ground.
+// k scales the sampling distances and the halo for higher resolution sheets (1 for small objects, 2 for the gunship).
+function lightStack(buf, height, sheet, lightDeg, k) {
+  k = k || 1;
+  var a = lightDeg * Math.PI / 180, lx = Math.sin(a), ly = -Math.cos(a);
+  var sx = lx > 0.2 ? 1 : lx < -0.2 ? -1 : 0, wx = Math.abs(lx);
+  var em = sheet.emSet;
+  if (!em) {
+    em = sheet.emSet = {};
+    (sheet.emissive || []).forEach(function (c) {
+      var t = new Uint8ClampedArray(3); t[0] = c[0]; t[1] = c[1]; t[2] = c[2];
+      em[t[0] << 16 | t[1] << 8 | t[2]] = 1;
+    });
+  }
+  function hAt(x, y) { return (x < 0 || y < 0 || x >= VIEW || y >= VIEW) ? 0 : height[y * VIEW + x]; }
+  var acc = new Float32Array(VIEW * VIEW * 3), lamps = [];
+  var x, y, p, i;
+  for (y = 0; y < VIEW; y++) for (x = 0; x < VIEW; x++) {
+    p = y * VIEW + x; i = p * 4;
+    if (buf[i + 3] !== 255) continue;
+    if (em[buf[i] << 16 | buf[i + 1] << 8 | buf[i + 2]]) { lamps.push(p); continue; }
+    var h = height[p], f = 1;
+    if (hAt(x, y - 1) > h) f = 0.82 + 0.3 * ly;                        // wall: lit from the front, dim from behind
+    if (sx !== 0) {
+      var toward = hAt(x + sx * 2 * k, y), away = hAt(x - sx * 2 * k, y);
+      if (toward >= h + 2 * k) f *= 1 - 0.38 * wx;                     // in the shade of something taller
+      else if (toward < h - k) f *= 1 + 0.28 * wx;                     // edge facing the light
+      if (away < h - k && toward >= h - k) f *= 1 - 0.16 * wx;         // edge facing away
+    }
+    if (ly < -0.2 && hAt(x, y - 3 * k) > h + 4 * k) f *= 1 + 0.3 * ly; // cast shadow from a taller part behind
+    if (ly > 0.2 && hAt(x, y + 3 * k) > h + k) f *= 1 - 0.3 * ly;      // or from one in front
+    f *= 0.92;
+    buf[i] = buf[i] * f * 0.95; buf[i + 1] = buf[i + 1] * f; buf[i + 2] = Math.min(255, buf[i + 2] * f * 1.06);
+  }
+  // halo: each lamp pixel adds a little of its colour to everything within about 4 px
+  var R = 4 * k, RR = R + 0.3, gain = 0.085 / (k * k);
+  for (var n = 0; n < lamps.length; n++) {
+    p = lamps[n]; i = p * 4;
+    var px = p % VIEW, py = (p - px) / VIEW, r = buf[i], g = buf[i + 1], b = buf[i + 2];
+    for (var dy = -R; dy <= R; dy++) for (var dx = -R; dx <= R; dx++) {
+      var d = Math.sqrt(dx * dx + dy * dy);
+      if (d > RR || d === 0) continue;
+      var qx = px + dx, qy = py + dy;
+      if (qx < 0 || qy < 0 || qx >= VIEW || qy >= VIEW) continue;
+      var w = (1 - d / RR); w = w * w * gain;
+      var q = (qy * VIEW + qx) * 3;
+      acc[q] += r * w; acc[q + 1] += g * w; acc[q + 2] += b * w;
+    }
+  }
+  for (p = 0; p < VIEW * VIEW; p++) {
+    var m = Math.max(acc[p * 3], acc[p * 3 + 1], acc[p * 3 + 2]);
+    if (m < 3) continue;
+    i = p * 4;
+    if (buf[i + 3] >= 254) {                                           // hull or outline: add the light
+      if (buf[i + 3] === 255 && em[buf[i] << 16 | buf[i + 1] << 8 | buf[i + 2]]) continue;
+      buf[i] = Math.min(255, buf[i] + acc[p * 3]); buf[i + 1] = Math.min(255, buf[i + 1] + acc[p * 3 + 1]);
+      buf[i + 2] = Math.min(255, buf[i + 2] + acc[p * 3 + 2]);
+    } else if (buf[i + 3] === 0) {                                     // empty: a translucent glow over the ground
+      buf[i] = acc[p * 3] / m * 255; buf[i + 1] = acc[p * 3 + 1] / m * 255; buf[i + 2] = acc[p * 3 + 2] / m * 255;
+      buf[i + 3] = Math.min(170, m * 1.5);
+    }
+  }
+}
+//CORE-END
+
+var OBJECTS = [
+// The exporter evaluates this array on its own. Keep the coast's materials
+// and construction tools local to it, shared by the twenty builders.
+...(() => {
+  function dye(hex) { return [hex >> 16, hex >> 8 & 255, hex & 255]; }
+  const iron=dye(0x2f3d4c), steel=dye(0x4a5d6e), zinc=dye(0x748998), tin=dye(0xa9bcc4),
+        ivory=dye(0xefe3c4), flax=dye(0xcdbb92), teal=dye(0x1f6f78), jade=dye(0x2f9a98),
+        yellow=dye(0xf2b632), ochre=dye(0xc98a1e), oxide=dye(0x8c4326), rust=dye(0xb8622f),
+        red=dye(0xa8342e), vermilion=dye(0xd4503c), brass=dye(0xb98a3a), gold=dye(0xe2bd62),
+        oak=dye(0x5d4030), wood=dye(0x8a6343), pine=dye(0xb58c5e), canvas=dye(0xd9cdb0),
+        moss=dye(0x55703a);
+  const warm=dye(0xffe9a8), amber=dye(0xffb347), scarlet=dye(0xff3b30), white=dye(0xfff8e0);
+  const {sin,cos,round,floor,ceil,PI,sqrt}=Math, turn=2*PI, signs=[-1,1];
+  const objects=[];
+  let sheet;
+  function prop(id,name,w,h,count,solid,paint,a,trim,note,draw,emissive=[]) {
+    const view=2*ceil((Math.hypot(w,h)*.8+count+20)/2);
+    objects.push({id,name,w,h,count,solid,view,pos:[view/2,(view+count)/2|0],
+      sheetScale:2, maxSpacing:1, shadowSlice:0, paints:[{name:paint,a,trim}], note,
+      build() {
+        sheet=makeSheet(w,h,count);
+        sheet.emissive=emissive;
+        draw();
+        return sheet;
+      }
+    });
+  }
+
+  // Inclusive ranges. The pivots of all sheets are at (0,0) on the ground.
+  function put(x,y,z,c) {
+    if (c) sheet.set(z,x+W/2,y+H/2,c);
+  }
+  function fill(l,r,b,f,lo,hi,fn) {
+    for(let z=ceil(lo);z<=hi;z++) for(let y=ceil(b);y<=f;y++) for(let x=ceil(l);x<=r;x++)
+      put(x,y,z,fn(x,y,z));
+  }
+  function box(l,r,b,f,lo,hi,c,bevel=0) {
+    const rx=min((r-l)/2,bevel), ry=min((f-b)/2,bevel), rz=min((hi-lo)/2,bevel);
+    fill(l,r,b,f,lo,hi,(x,y,z)=>{
+      if(bevel) {
+        const i=max(0,rx-min(x-l,r-x))/(rx+.42), j=max(0,ry-min(y-b,f-y))/(ry+.42),
+              k=max(0,rz-min(z-lo,hi-z))/(rz+.42);
+        if(i*i+j*j+k*k>1) return;
+      }
+      return typeof c==='function'?c(x,y,z):c;
+    });
+  }
+  // Turned stock. An optional inner radius leaves a bore through the piece.
+  function disc(u,v,r,c,hole) {
+    const d=u*u+v*v;
+    return d<=r*r && d>=hole*hole ? c : null;
+  }
+  function Z(x,y,b,t,r,c,hole=0) {
+    fill(x-r,x+r,y-r,y+r,b,t,(i,j)=>disc(i-x,j-y,r,c,hole));
+  }
+  function Y(x,b,f,z,r,c,hole=0) {
+    fill(x-r,x+r,b,f,z-r,z+r,(i,j,k)=>disc(i-x,k-z,r,c,hole));
+  }
+  function X(l,r,y,z,s,c,hole=0) {
+    fill(l,r,y-s,y+s,z-s,z+s,(i,j,k)=>disc(j-y,k-z,s,c,hole));
+  }
+  function oval(x,y,z,rx,ry,rz,c) {
+    fill(x-rx,x+rx,y-ry,y+ry,z-rz,z+rz,(i,j,k)=>{
+      if(((i-x)/rx)**2+((j-y)/ry)**2+((k-z)/rz)**2<=1) return c;
+    });
+  }
+  function rod(a,b,r,c) {
+    const [x,y,z]=a, u=b[0]-x,v=b[1]-y,w=b[2]-z;
+    const n=max(1,ceil(2.5*hypot(u,v,w)));
+    for(let i=0;i<=n;i++) oval(x+u*i/n,y+v*i/n,z+w*i/n,r,r,r,c);
+  }
+  function path(points,r,c) {
+    for(let i=1;i<points.length;i++) rod(points[i-1],points[i],r,c);
+  }
+  function circle(n,fn,start=0) {
+    for(let i=0;i<n;i++) { const a=start+turn*i/n; fn(cos(a),sin(a),i); }
+  }
+  function rivets(x,y,z,r,n,c=tin) {
+    circle(n,(u,v)=>oval(x+round(u*r),y+round(v*r),z,1.25,1.25,1.1,c));
+  }
+  function bobber(x,y,z,r,c) {
+    oval(x,y,z,r,r,r*1.35,c);
+    Z(x,y,z-1,z,r+.15,ivory);
+    Z(x,y,z+floor(r*1.35),z+floor(r*1.35)+1,1,brass);
+  }
+  // Small ropes stand proud of the timber. Each wrap turns back into the next.
+  function binding(x,y,z,r,n=2) {
+    for(let i=0;i<n;i++) Z(x,y,z+2*i,z+2*i+1,r+(i%2)*.55,i%2?flax:canvas);
+    rod([x-2,y+r,z],[x+2,y+r,z+n*2-1],1,pine);
+  }
+  function coil(x,y,z,r) {
+    // Leave an eye in the hawser. The outer bight falls off the stack.
+    for(let layer=0;layer<2;layer++) {
+      const points=[];
+      for(let i=0;i<=90;i++) {
+        const a=i*turn/45+.75, s=r*.54+r*.46*i/90;
+        points.push([x+s*cos(a),y+s*sin(a),z+layer*2+.24*sin(3*a)]);
+      }
+      path(points,1.16,layer?canvas:pine);
+      if(layer) {
+        const end=points.at(-1);
+        path([end,[x,y+r,z+2],[x-r,y+r,z+1],[x-r-1,y+r-1,z]],1.12,flax);
+      }
+    }
+  }
+  function crate(x,y,z,w,d,h,trim=pine) {
+    const r=x+w-1,f=y+d-1,t=z+h-1;
+    box(x+1,r-1,y+1,f-1,z,t-1,(i,j,k)=>k===t-1?(i-x)%5===0?oak:wood:(k-z)%5===0?oak:wood);
+    for(const i of [x,r-2]) {
+      for(const j of [y,f-2]) box(i,i+2,j,j+2,z,t,trim,1);
+      for(const k of [z,t-2]) box(i,i+2,y,f,k,k+2,trim,1);
+      for(const j of [y+1,f-1]) Z(i+1,j,t,t+1,.85,steel);
+    }
+    for(const j of [y,f-2]) {
+      for(const k of [z,t-2]) box(x,r,j,j+2,k,k+2,trim,1);
+      rod([x+2,j+1,z+2],[r-2,j+1,t-2],1.52,trim);
+    }
+    for(const i of [x+1,r-1]) rod([i,y+2,t-2],[i,f-2,z+2],1.56,trim);
+    rod([x+2,y+2,t-1],[r-2,f-2,t-1],1.55,trim);
+    for(const i of [x+1,r-1]) for(const k of [z+1,t-1]) Y(i,f,f,k,.9,steel);
+  }
+  function barrel(x,y,z,r,h) {
+    for(let k=0;k<h;k++) {
+      const s=r-1.7*((2*k+1)/h-1)**2, hoop=k===2||k===3||k===h-3||k===h-4||k===floor(h/2);
+      Z(x,y,z+k,z+k,s+(hoop ? .85 : 0),hoop?steel:wood);
+    }
+    Z(x,y,z+h-1,z+h,r-1.2,pine);
+    Z(x,y,z+h,z+h+1,r-1.1,zinc,r-2.4);
+    for(const u of [-3,2]) box(x+u,x+u,y-r+4,y+r-4,z+h,z+h,wood);
+    Z(x+2,y-2,z+h,z+h+1,1.55,oak);
+  }
+  function sheave(x,y,z,r,c) {
+    Y(x,y-2,y+2,z,r-1.5,iron);
+    for(const i of [y-3,y+2]) Y(x,i,i+1,z,r,c,r*.62);
+    Y(x,y-3,y+3,z,r*.36,zinc);
+    Y(x,y-4,y+4,z,r*.22,gold);
+  }
+
+  // Old docks
+  prop('dock-shack','Net loft',92,70,78,[38,26],'Sea enamel & sailcloth',jade,canvas,
+    'An off-centre gable, a stitched sail repair and a stove pipe with a rain cap.',()=>{
+    // The landing and the pile caps sit at different heights.
+    for(const x of [-35,-8,34]) for(const y of [-22,22]) {
+      Z(x,y,0,13,4.2,oak);
+      Z(x,y,4,6,4.7,steel);
+    }
+    for(const x of [-39,37]) {
+      Z(x,28,0,21,4.2,wood);
+      binding(x,28,16,4.8);
+      Z(x,28,22,22,3.7,pine);
+      Z(x,28,23,23,2.5,wood,1.5);
+    }
+    for(const y of [-23,22]) box(-42,40,y-3,y+3,8,12,oak,1);
+    for(let i=-43;i<=36;i+=7) box(i,i+5,-27,30+(i%3),12,14,i===-22||i===27?pine:wood,1);
+    box(-29,-5,26,33,8,11,oak,1);
+    box(-28,-6,31,34,6,8,pine,1);
+    // The frame lists to port. Wall planks meet at four projecting corner posts.
+    const ridge=x=>round(67-(x<-9?(-9-x)*.725:(x+9)*.465));
+    for(let z=15;z<=67;z++) {
+      const slip=round((z-15)/12);
+      for(let x=-34-slip;x<=34-slip;x++) {
+        if(z>ridge(x)) continue;
+        const seam=(x+slip+34)%6===0, c=z>43?wood:teal;
+        box(x,x,-24+(seam?1:0),17-(seam?1:0),z,z,seam?oak:c);
+      }
+      if(z<=43) for(const x of [-34-slip,33-slip])
+        box(x-1,x+2,-25,18,z,z,pine);
+    }
+    for(const s of signs) {
+      const x=s*35-1;
+      for(let y=-23;y<16;y+=6) box(x-1,x+1,y,y+4,16,42,teal);
+      rod([x,-23,17],[x,15,39],1.8,pine);
+      box(x-2,x+2,-25,18,16,18,oak);
+    }
+    box(-38,34,17,19,40,43,pine);
+    box(-37,33,17,19,15,17,wood);
+    // Worn wooden splints and a bent shutter on the weather side.
+    for(const s of signs) {
+      const x=s*36-1;
+      box(x-1,x+1,-17,-3,24,36,oak,1);
+      for(const y of [-16,-12,-8]) box(x-2,x+2,y,y+2,25,35,jade);
+      for(const z of [26,33]) box(x-3,x+3,-17,-3,z,z+1,pine,1);
+    }
+    // Inset plank door with a rain hood and two strap hinges.
+    box(-30,-6,18,20,15,41,oak,1);
+    for(let x=-27;x<-8;x+=5) box(x,x+3,20,21,15,38,vermilion,1);
+    for(const x of [-30,-8]) box(x,x+2,19,22,15,40,ivory);
+    for(const z of [19,34]) box(-27,-21,22,23,z,z+1,iron,1);
+    rod([-26,22,17],[-11,22,34],1.32,red);
+    oval(-12,23,27,1.8,1.6,1.8,gold);
+    box(-32,-4,17,24,40,42,red,1);
+    box(-32,-4,23,25,39,41,vermilion,1);
+    // Iron nail heads and a broken enamel corner on the rain hood.
+    for(const x of [-29,-7]) Z(x,22,42,43,1.1,brass);
+    box(-30,-26,24,25,40,41,oxide);
+    // A brass porthole with a thick rebate, crossbar and dogs.
+    Y(14,17,20,32,13.4,oak);
+    Y(14,20,23,32,12,brass);
+    Y(14,22,23,32,9.1,warm);
+    Y(14,23,24,32,11.9,gold,10.3);
+    box(13,14,23,24,23,41,wood);
+    box(5,23,23,24,32,33,wood);
+    circle(8,(u,v)=>oval(14+round(11*u),24,32+round(11*v),1,1,1,tin),PI/8);
+    // Two banks of overlapping sheets. The ridge follows the leaning rafters.
+    for(let y=-30;y<=22;y++) for(let x=-44;x<=43;x++) {
+      const u=x+9, side=u<0?-1:1, course=u<0?9:13, along=(y+30)%13;
+      const lap=abs(u)%course, edge=y<-28||y>20;
+      const z=ridge(x)+round((y+5)/24)+(lap>=course-3?1:0);
+      const seam=along<2 && y>-27 && y<19;
+      let c=edge?ivory:jade;
+      if(!edge && ((u>26&&between(y,9,20))||(u<-18&&between(y,-28,-18)))) c=rust;
+      if(!edge && lap===0) c=teal;
+      box(x,x,y,y,z-3,z+(seam?1:0),c);
+      if(seam && lap===course-3 && along===1) put(x,y,z+2,tin);
+      if(abs(u)===(side<0?35:52)) box(x,x,y,y,z-5,z,wood);
+    }
+    // Canvas is lashed down over the starboard slope, with a separate turn-under.
+    for(let x=4;x<=30;x++) for(let y=-16;y<=4;y++) {
+      const v=y-round((x-5)*.1);
+      if(v< -15||v>1) continue;
+      const z=ridge(x)+3+round((y+5)/24)+(v===0||v===-14?1:0);
+      box(x,x,y,y,z-3,z,abs(v+7)===8||x===4||x===30?flax:canvas);
+      if((x%7===0 && (v===0||v===-14))||((x===5||x===29)&&v%6===0))
+        box(x,x+1,y,y,z,z+1,wood);
+    }
+    for(let y=-31;y<=23;y++) box(-12,-6,y,y,65+round((y+5)/24),69+round((y+5)/24),teal,1);
+    for(const y of [-27,-4,17]) box(-13,-5,y,y+1,65,70,brass,1);
+    // A short louvre beneath the crown of the crooked gable.
+    box(-17,-4,17,19,48,55,oak,1);
+    for(const z of [48,51,54]) box(-16,-5,19,20,z,z+1,pine,1);
+    // Bent iron chimney with a separate rain cap.
+    Z(-29,-8,50,56,7.5,oxide);
+    Z(-29,-8,55,64,4.7,steel);
+    rod([-29,-8,62],[-32,-8,68],4.6,steel);
+    Z(-32,-8,67,72,4.5,steel);
+    Z(-32,-8,70,71,5.4,brass);
+    Z(-32,-8,73,74,7,red);
+    for(let i=0;i<3;i++) Z(-32,-8,75+i,75+i,6-i*1.7,vermilion);
+    // Drying pegs, cork floats and a mending basket on the landing.
+    for(const [x,z] of [[-4,31],[1,28],[29,33]]) {
+      Y(x,18,22,38,1.25,pine);
+      rod([x,22,38],[x,23,z],.8,flax);
+      bobber(x,23,z,2.35,x===1?yellow:vermilion);
+    }
+    barrel(25,26,15,6,10);
+    coil(9,25,16,5);
+  },[warm]);
+
+  prop('dock-mast','Hand crane',44,44,110,15,'Pitch pine & ochre',pine,yellow,
+    'A crank winds the tackle through two sheaves to a forged open hook.',()=>{
+    Z(-7,-4,0,4,14,steel);
+    Z(-7,-4,4,7,12,iron);
+    Z(-7,-4,7,9,13,zinc);
+    rivets(-7,-4,9,10,8,brass);
+    Z(-7,-4,10,14,9,oxide);
+    box(-13,-3,-9,1,12,66,wood,1);
+    box(-12,-5,-8,0,66,100,pine,1);
+    for(const z of [15,46,66,88,96]) box(-14,-3,-10,2,z,z+3,steel,1);
+    for(const s of signs) {
+      rod([-8+10*s,-4,9],[-8,-4,35],2.35,pine);
+      rod([-8,-4+10*s,9],[-8,-4,35],2.35,pine);
+    }
+    // Cantilever and a high stay. The tip projects forward of the winding drum.
+    rod([-8,-4,57],[15,12,84],3.65,yellow);
+    rod([-9,-4,74],[14,12,84],2.2,ochre);
+    rod([-10,-6,98],[15,11,85],1.15,steel);
+    rod([-10,-6,98],[-18,-13,18],1.15,steel);
+    sheave(-8,2,94,6,red);
+    sheave(15,12,84,5.9,red);
+    path([[-13,5,35],[-13,5,95],[-9,5,100],[15,12,90],[20,12,85],[20,12,48]],1.04,flax);
+    Y(17,10,14,49,4.15,brass);
+    Y(17,14,15,49,2.35,steel);
+    rod([15,12,83],[15,12,50],.95,canvas);
+    Z(17,12,42,46,2.5,yellow);
+    path([[17,12,43],[19,12,38],[17,12,34],[13,12,33],[10,12,35],[10,12,39]],1.75,zinc);
+    // Drum, side plates and offset hand crank.
+    box(-16,0,0,8,22,35,iron,2);
+    Y(-8,2,11,30,9,steel);
+    for(let i=0;i<4;i++) Y(-8,6+2*i,7+2*i,30,8+i%2*.5,flax);
+    Y(-8,13,15,30,10,red,6);
+    for(let i=0;i<3;i++) {
+      const a=i*PI/3;
+      rod([-8+8*cos(a),14,30+8*sin(a)],[-8-8*cos(a),14,30-8*sin(a)],1.24,vermilion);
+    }
+    Y(-8,12,17,30,3.3,brass);
+    rod([-8,17,30],[-15,17,23],1.44,zinc);
+    Y(-15,17,21,23,2.1,pine);
+    Z(-8,-4,100,106,1.8,brass);
+    for(let i=0;i<14;i++) {
+      const y=-5+round(1.7*sin(i*.52));
+      box(-8-i,-8-i,y-1,y+1,100+floor(i/5),108-floor(i/5),i<3?ivory:vermilion);
+    }
+    oval(-8,-4,107,2,2,2,gold);
+  });
+
+  prop('dock-crates','Quay cargo',50,40,40,[23,17],'Pine & hemp',pine,flax,
+    'Diagonal battens guard the cargo. A spare hawser rests on the lid.',()=>{
+    crate(-24,-18,0,25,23,20);
+    crate(-23,-17,20,20,20,19,ochre);
+    crate(1,-19,0,22,21,16);
+    barrel(11,10,0,9,22);
+    crate(-23,4,0,22,16,12);
+    coil(12,-9,17,7.8);
+    coil(-12,11,13,7.15);
+  });
+  prop('dock-post','Mooring post',16,16,26,7,'Tarred wood & hemp',wood,flax,
+    'A pitched log with a steel shoe and three turns of line.',()=>{
+    Z(-.5,-.5,0,23,5.75,wood);
+    Z(-.5,-.5,0,3,7,steel);
+    Z(-.5,-.5,19,22,6.3,teal);
+    Z(-.5,-.5,23,23,6.7,brass);
+    Z(-.5,-.5,24,24,5.7,pine);
+    Z(-.5,-.5,24,24,4,oak,3);
+    Z(-.5,-.5,25,25,1.6,brass);
+    binding(-.5,-.5,11,7.15,3);
+    path([[-4,5,14],[-5,5,10],[-3,6,7],[0,6,8]],1.44,canvas);
+  });
+
+  prop('dock-nets','Drying nets',60,22,40,[27,6],'Cork & seine twine',jade,vermilion,
+    'A sagging seine, corks on the head rope and sinkers along its uneven foot.',()=>{
+    for(const x of [-25,24]) {
+      Z(x,0,0,38,2.65,wood);
+      Z(x,0,37,39,2.75,pine);
+      box(x-3,x+3,-9,8,0,3,oak,1);
+      for(const s of signs) rod([x,s*8,2],[x,0,15],1.5,pine);
+      binding(x,0,30,3.8);
+    }
+    rod([-28,0,35],[27,0,34],1.8,pine);
+    function knot(i,j) {
+      const x=-24+4.8*i, sag=sin(PI*i/10);
+      return [x,2+1.7*sag+.74*sin(i*.69+j*.85),32-4*sag-j*(5.46+.74*sin(i*.74))];
+    }
+    for(let i=0;i<10;i++) {
+      for(let j=0;j<4;j++) {
+        const d=(i+j)%2;
+        rod(knot(i,j+d),knot(i+1,j+1-d),.89,j===3?flax:jade);
+      }
+      rod(knot(i,0),knot(i+1,0),1.22,canvas);
+      rod(knot(i,4),knot(i+1,4),.95,teal);
+      if(i%2===0) {
+        const [x,y,z]=knot(i,0);
+        bobber(round(x),round(y)+1,round(z),3.06,i%4?yellow:vermilion);
+        const [a,b,c]=knot(i,4);
+        oval(a,b,c-1,1.4,1.4,2,steel);
+      }
+    }
+    for(const i of [0,10]) rod(knot(i,0),knot(i,4),1.2,flax);
+  });
+
+  // Shipyard
+  prop('yard-ribs','Hull frames',90,80,86,[38,30],'Steam-bent oak',pine,teal,
+    'A high stem and seven pairs of bent frames rise from the keel blocks.',()=>{
+    // Staggered cribbing and padded screw shores.
+    for(const x of [-28,0,28]) {
+      for(const k of [0,2]) box(x-7,x+7,-11,11,k*4,k*4+3,wood,1);
+      for(const y of [-8,5]) box(x-9,x+9,y,y+3,4,7,oak,1);
+      box(x-6,x+6,-6,6,11,14,oxide,1);
+      for(const s of signs) {
+        const y=s*(x===0?22:15);
+        box(x-5,x+5,y-5,y+5,0,4,steel,1);
+        box(x-3,x+3,y-3,y+3,4,16,oxide,1);
+        Z(x,y,16,26,2.2,zinc);
+        box(x-4,x+4,y-4,y+4,24,27,ochre,1);
+      }
+    }
+    box(-38,37,-4,4,14,21,oak,1);
+    box(-36,35,-2,2,21,23,pine,1);
+    // Long rising bow and the shorter square sternpost.
+    for(let z=16;z<=82;z++) {
+      const x=-31-round(10*sqrt((z-16)/66));
+      box(x-3,x+3,-3,3,z,z,z>75?teal:z%16<3?brass:wood);
+      if(z<57) box(31+floor((z-16)/6),37+floor((z-16)/6),-3,3,z,z,z>50?teal:wood);
+    }
+    box(-44,-37,-4,4,80,85,brass,2);
+    // Frames flare out, then tumble in. Limber holes remain between them.
+    const stations=[[-32,11,64],[-23,20,55],[-12,26,51],[0,29,48],[12,28,48],[24,24,50],[34,18,55]];
+    function frame([x,r,t],s) {
+      return [[x,0,20],[x,.46*r*s,22],[x,.74*r*s,27],[x,.9*r*s,34],
+              [x,r*s,t-6],[x,(r+1)*s,t]];
+    }
+    for(const s of signs) {
+      for(const station of stations) {
+        const [x,r,t]=station,p=frame(station,s);
+        path(p,2.48,pine);
+        const y=(r+1)*s;
+        box(x-2,x+2,y-2,y+2,t-5,t,wood,1);
+        box(x-2,x+2,y-2,y+2,t,t+1,pine,1);
+        box(x-2,x+2,y-3,y+3,t-6,t-4,steel,1);
+        Y(x,y-3,y+3,t-5,1.24,gold);
+        Y(x,round(s*r*.9)-2,round(s*r*.9)+2,34,1.5,brass);
+      }
+      // An unplanked run leaves the near frames open to the sky.
+      const rail=stations.map(([x,r,t])=>[x,(r+1)*s,t-3]);
+      if(s<0) path([[-41,0,71],...rail,[40,0,54]],1.65,teal);
+      else path([[-41,0,71],rail[0],rail[1]],1.65,teal);
+      for(let k=0;k<2;k++) {
+        const planks=stations.map(([x,r])=>[x,(r*(.73+k*.108)+1.6)*s,26+4*k]);
+        path([[-36,0,31+k*5],...planks,[37,0,29+k*5]],2.36,k?teal:wood);
+      }
+      // Raking shores support the wider frames and leave the keel visible.
+      for(const x of [-23,12]) {
+        box(x-4,x+4,s*34-4,s*34+4,0,3,oak,1);
+        rod([x,s*34,3],[x,s*(x===12?25:18),33],2.24,wood);
+        Y(x,s*34-3,s*34+3,4,1.22,zinc);
+      }
+    }
+    for(const x of [-23,0,24]) box(x-2,x+2,-14,14,22,25,wood,1);
+    for(const z of [37,55,69]) Y(-32-round(sqrt(z-16)*1.07),-4,4,z,1.45,tin);
+  });
+
+  prop('yard-screw','Propeller',52,34,60,[20,12],'Cast bronze',brass,teal,
+    'Three cupped blades and a socketed hub sit in a fitting cradle.',()=>{
+    for(const x of [-14,13]) {
+      box(x-5,x+5,-15,12,0,3,steel,1);
+      box(x-4,x+4,-14,9,4,6,teal,1);
+      for(const y of [-12,7]) Z(x,y,6,7,1.6,tin);
+      rod([x,-10,5],[0,-8,31],2.85,jade);
+      rod([x,6,4],[x,-9,14],1.97,teal);
+    }
+    box(-15,15,-11,-6,4,7,iron,1);
+    Y(0,-14,-1,32,6.8,steel);
+    Y(0,-11,-9,32,9,teal);
+    // u follows the blade, v is measured across its curved chord.
+    // A pitch that changes along the radius turns the leading edge forward.
+    circle(3,(a,b)=>{
+      fill(-25,25,-15,16,7,57,(x,y,z)=>{
+        const u=x*a+(z-32)*b,v=(z-32)*a-x*b;
+        if(u<3||u>24.6) return;
+        const t=(u-3)/21.6, bend=7*t*t-1.5*t-.5;
+        const radius=2.65+5.8*sin(PI*t*.82);
+        const chord=radius*sqrt(max(0,1-((max(0,t-.72))/.28)**2));
+        const across=(v-bend)/chord;
+        if(abs(across)>1 || hypot(x,z-32)>25.35) return;
+        const face=2-.33*(z-32)+across*(2.6-t)+1.16*across*across;
+        const half=1.45+1.6*(1-t)+.7*(1-across*across);
+        if(abs(y-face)<=half) return brass;
+      });
+    },1.13);
+    Y(0,-4,6,32,8.8,brass);
+    Y(0,6,8,32,8.3,gold);
+    Y(0,8,11,32,5.6,brass);
+    Y(0,11,12,32,4.6,gold);
+    Y(0,11,12,32,2.5,iron);
+    circle(6,(x,z)=>Y(round(x*6.6),8,9,32+round(z*6.6),1.12,steel));
+  });
+
+  prop('yard-plates','Hull plates',54,40,26,[25,18],'Galvanised steel',zinc,rust,
+    'Offset sheets with punched corners, loose hot rivets and a shallow parts tray.',()=>{
+    for(const x of [-20,12]) box(x-3,x+3,-15,15,0,3,oak,1);
+    for(const [i,dx,dy,c] of [[0,0,0,steel],[1,2,2,zinc],[2,-1,-1,oxide],[3,1,0,steel],[4,-1,2,zinc]]) {
+      const z=4+i*3;
+      fill(-26,22,-20,15,z,z+2,(x,y,k)=>{
+        const a=abs(x+3-dx), b=abs(y+3-dy);
+        if(a>21||b>15||a+b>33||hypot(a-17,b-11)<1.73) return;
+        if(k===z && (a===21||b===15)) return;
+        return c;
+      });
+    }
+    box(-13,-10,-17,14,18,19,brass,1);
+    box(-13,-10,14,15,5,18,brass);
+    box(-15,-8,3,7,19,20,steel,1);
+    box(-13,-10,4,6,20,21,tin);
+    for(const [x,y,dx,dy] of [[-4,-10,6,4],[4,-9,1,6],[11,-8,-1,5],[15,1,-6,3],[1,8,2,-5]]) {
+      rod([x,y,20],[x+dx,y+dy,20],1.46,iron);
+      oval(x+dx,y+dy,20,2.64,2.64,1.88,tin);
+    }
+    box(0,23,12,19,0,4,oxide,1);
+    for(const y of [12,19]) box(0,23,y,y,4,8,rust);
+    for(const x of [0,23]) box(x,x,12,19,4,8,rust);
+    for(let i=0;i<5;i++) {
+      const x=3+i*4,y=15+i%2;
+      Z(x,y,5,8+i%3,1.4,steel);
+      oval(x,y,8+i%3,2.3,2.35,1.65,tin);
+    }
+    rod([11,-1,23],[2,-2,23],1.65,steel);
+    oval(2,-2,23,1.6,2.8,2.47,tin);
+    rod([1,2,22],[6,6,22],1.5,iron);
+    oval(6,6,22,2.4,2.4,2.4,zinc);
+  });
+
+  prop('yard-drums','Paint spill',44,36,34,[19,15],'Ship enamel',vermilion,jade,
+    'A tipped drum has lost its lid. Red enamel runs past the upright drums.',()=>{
+    function drum(x,y,r,h,c) {
+      Z(x,y,0,h,r,c);
+      for(const z of [0,6,h-7,h-1]) Z(x,y,z,z+1,r+.85,steel);
+      Z(x,y,h,h+1,r+.7,zinc,r-1);
+      Z(x,y,h,h,r-1,ivory);
+      Z(x,y,h,h,r-2,c);
+      Z(x-3,y+2,h+1,h+1,1.12,brass);
+      Z(x+3,y-2,h+1,h+2,1.85,steel);
+      Z(x+3,y-2,h+2,h+2,.9,tin);
+      Z(x,y,h-5,h-4,r+.2,ivory);
+      for(const [u,z] of [[-3,10],[2,5]]) box(x+u,x+u+1,y+r-1,y+r,h-z,h,c);
+      box(x-4,x+3,y+r-1,y+r,h-2,h,c);
+    }
+    drum(-11,-8,8,31,jade);
+    drum(9,-8,8,25,yellow);
+    for(const [x,y,r,s] of [[7,9,8,6],[13,12,7,5],[17,7,4,4],[4,14,5,3]])
+      oval(x,y,.25,r,s,.95,vermilion);
+    X(-20,2,9,8,7.55,red);
+    for(const x of [-20,-15,-3,1]) X(x,x+1,9,8,8.3,zinc);
+    X(-13,-10,9,8,7.72,ivory);
+    X(-20,-20,9,8,5.8,red);
+    X(-21,-20,7,10,1.66,brass);
+    X(1,3,9,8,7.3,steel,5.7);
+    X(2,2,9,8,5.8,oxide);
+    X(2,3,9,8,5.65,vermilion);
+    path([[3,9,5],[5,9,2],[8,9,2]],1.94,vermilion);
+    for(const y of [7,12]) rod([1,y,15],[y===7?-6:-3,y,15],1.08,vermilion);
+  });
+
+  prop('yard-lamp','Floodlight',26,26,84,10,'Yellow & porcelain',yellow,ivory,
+    'The lamp sits in a fork above a telescoping mast and a loop of flex.',()=>{
+    Z(0,-2,0,3,10.5,steel);
+    Z(0,-2,3,5,9,yellow);
+    rivets(0,-2,5,7,6,iron);
+    Z(0,-2,6,21,5.2,teal);
+    Z(0,-2,20,49,3.4,zinc);
+    Z(0,-2,49,60,2.4,tin);
+    for(const z of [10,16,20,45,49,56]) Z(0,-2,z,z+2,z<22?5.55:4.2,z===49?yellow:steel);
+    path([[3,-2,13],[7,-2,18],[8,-2,32],[4,-2,47],[4,-3,58],[6,-8,69]],1.1,iron);
+    box(-11,10,-4,0,57,60,ochre,1);
+    for(const x of [-11,10]) {
+      box(x-1,x+1,-4,2,59,73,yellow,1);
+      X(x-1,x+1,-1,70,2.6,zinc);
+    }
+    Y(-.5,-12,5,71,8.6,steel);
+    for(let i=-10;i<1;i+=3) Y(-.5,i,i+1,71,9.35,iron);
+    Y(-.5,0,7,71,10.45,yellow);
+    Y(-.5,6,8,71,10.8,brass);
+    Y(-.5,8,9,71,9,ivory);
+    Y(-.5,9,9,71,7.9,warm);
+    oval(-.5,9,71,6.7,2,6.7,white);
+    for(let x=-10;x<=9;x++) {
+      const z=round(71+sqrt(115-(x+.5)**2));
+      box(x,x,1,10,z,z+1,yellow);
+    }
+    for(const x of [-5,4]) box(x,x,9,11,65,77,brass);
+    box(-5,4,-4,-1,80,82,steel,1);
+    box(-4,3,-3,-2,82,83,brass,1);
+  },[warm,white]);
+
+  // Canyon cableway
+  prop('canyon-winch','Winding house',92,76,84,[40,32],'Vermilion & cream',vermilion,ivory,
+    'A double-lipped bullwheel sits over the winding shed and its ribbed roller door.',()=>{
+    box(-40,39,-30,29,0,6,steel,2);
+    box(-38,37,-28,27,6,43,wood,2);
+    for(let i=-37;i<=32;i+=6) {
+      for(const y of [-29,27]) box(i,i+4,y,y+1,7,41,ivory);
+    }
+    for(const s of signs) {
+      const x=s*38;
+      for(let y=-28;y<25;y+=6) box(x-1,x+1,y,y+4,7,41,ivory);
+      for(const y of [-27,0,26]) {
+        box(x-2,x+2,y-2,y+2,4,44,teal,1);
+        for(const z of [7,36]) box(x-3,x+3,y-3,y+3,z,z+4,zinc,1);
+      }
+      box(x-2,x+2,-26,26,15,17,teal);
+      for(const y of [-15,12]) {
+        box(x-2,x+2,y-8,y+8,21,36,iron,1);
+        for(let z=23;z<36;z+=4) box(x-3,x+3,y-7,y+7,z,z+1,zinc,1);
+      }
+    }
+    for(const y of [-29,28]) box(-38,36,y-1,y+2,15,17,teal);
+    box(-30,6,28,30,5,38,oak,1);
+    for(let z=10;z<=36;z+=4) box(-28,4,30,31,z,z+2,teal,1);
+    for(const x of [-32,5]) {
+      box(x,x+3,28,32,4,41,steel,1);
+      for(const z of [9,33]) Y(x+2,32,33,z,1.1,tin);
+    }
+    box(-34,10,29,35,37,40,red,1);
+    box(-34,10,34,36,36,38,vermilion,1);
+    box(-29,5,31,34,7,10,ochre,1);
+    box(-31,7,29,37,2,5,zinc,1);
+    box(-21,-4,31,32,13,15,steel,1);
+    box(-17,-8,32,33,14,15,tin,1);
+    for(const x of [-27,0]) {
+      box(x,x+2,32,33,27,36,brass,1);
+      for(const z of [29,35]) Y(x+1,33,34,z,1,steel);
+    }
+    // Small local control wheel and an exposed return pipe.
+    box(15,32,29,32,11,34,teal,2);
+    Y(23,32,33,23,7.4,iron);
+    Y(23,34,35,23,6.5,yellow,4.7);
+    for(const s of signs) rod([19,34,23-s*4],[27,34,23+s*4],1.1,ochre);
+    Y(23,32,36,23,2.2,tin);
+    path([[32,31,8],[35,31,13],[35,31,35],[29,31,38],[28,31,44]],1.8,brass);
+    // Corrugated roof with projecting gutters and gusseted bearing blocks.
+    box(-44,43,-34,32,42,46,iron,2);
+    box(-43,42,-33,31,46,49,teal,2);
+    for(let x=-40;x<43;x+=8) box(x,x+1,-32,30,49,50,jade,1);
+    for(const y of [-34,31]) box(-43,42,y,y+2,43,46,brass,1);
+    for(const x of [-37,36]) for(const y of [-27,26]) {
+      box(x-4,x+4,y-4,y+4,49,52,steel,1);
+      Z(x,y,52,56,3.2,brass);
+      Z(x,y,56,57,2,tin);
+    }
+    for(const x of [-17,16]) {
+      box(x-4,x+4,-24,23,50,54,steel,1);
+      box(x-3,x+3,-15,14,54,58,zinc,1);
+    }
+    Z(0,-1,52,56,23,iron);
+    Z(0,-1,57,59,21,zinc);
+    Z(0,-1,60,67,13,steel);
+    // The cable runs between two rolled rims. Open spokes cast a separate
+    // shadow on the bearing pedestal, well clear of the corrugations.
+    Z(0,-1,64,66,35,red,29);
+    Z(0,-1,67,70,33.7,iron,30);
+    Z(0,-1,71,74,35.6,vermilion,29);
+    Z(0,-1,74,75,35.6,red,33.6);
+    Z(0,-1,74,75,30.6,brass,29);
+    circle(8,(x,y)=>{
+      rod([x*7,-1+y*7,70],[x*31,-1+y*31,70],2.85,vermilion);
+      rod([x*24,-1+y*24,70],[x*30-y*4,-1+y*30+x*4,70],2.2,red);
+      Z(round(32*x),round(-1+32*y),74,76,1.65,gold);
+    },PI/8);
+    Z(0,-1,66,75,11,red);
+    Z(0,-1,75,77,10,brass);
+    rivets(0,-1,78,8,6,iron);
+    Z(0,-1,78,80,6.35,gold);
+    Z(0,-1,81,82,4.6,steel);
+    box(-4,4,-2,0,82,83,tin,1);
+    for(const [x,y] of [[-14,30],[20,-30]]) {
+      Z(x,y,72,74,1.6,oxide);
+    }
+    // The fairlead catches the cable on the right side.
+    for(const y of [-12,10]) {
+      box(35,43,y-4,y+4,50,66,steel,1);
+      Z(39,y,64,66,5,ochre);
+      Z(39,y,67,70,4,zinc);
+      Z(39,y,71,73,5,yellow);
+      Z(39,y,74,75,2.3,iron);
+    }
+  });
+
+  prop('canyon-pylon','Cable trestle',48,48,120,[21,20],'Timber & safety yellow',wood,yellow,
+    'Tapered trestle with a service ladder, journal caps and twin cable sheaves.',()=>{
+    for(const a of signs) for(const b of signs) {
+      const x=a*17,y=b*16;
+      box(x-5,x+5,y-5,y+5,0,5,zinc,1);
+      box(x-4,x+4,y-4,y+4,6,13,teal,1);
+      rod([x,y,11],[a*10,b*8,92],3.44,wood);
+      for(const z of [12,44,78]) {
+        const u=a*(17-round((z-10)*.09)),v=b*(16-round((z-10)*.1));
+        box(u-4,u+4,v-4,v+4,z,z+4,steel,1);
+        Y(u,v-5,v+5,z+2,1.5,brass);
+      }
+    }
+    for(const [z,t,r,h] of [[14,46,16,13],[47,80,13,10]]) for(const s of signs) {
+      rod([-r,s*r,z],[h,s*h,t],1.98,pine);
+      rod([r,s*r,z],[-h,s*h,t],1.98,pine);
+      rod([s*r,-r,z],[s*h,h,t],1.74,wood);
+      rod([s*r,r,z],[s*h,-h,t],1.74,wood);
+      box(-h-3,h+3,s*h-2,s*h+2,t-1,t+2,teal,1);
+      box(s*h-2,s*h+2,-h,h,t-1,t+2,teal,1);
+    }
+    for(const x of [-16,-9]) rod([x,20,5],[x,13,88],1.04,zinc);
+    for(let z=7;z<90;z+=6) {
+      const y=20-(z-5)*7/83;
+      rod([-16,y,z],[-9,y,z],1.07,tin);
+    }
+    box(-21,20,-13,13,87,92,iron,1);
+    for(let x=-20;x<20;x+=5) box(x,x+3,-14,14,92,93,pine);
+    for(const y of [-13,12]) {
+      box(-23,22,y-1,y+1,85,89,yellow,1);
+      for(let x=-20;x<=20;x+=10) Y(x,y-2,y+2,87,1.35,iron);
+    }
+    // Paired rope wheels with flanges, exposed races and squat cast shoes.
+    for(const x of [-12,11]) {
+      for(const y of [-7,6]) {
+        box(x-5,x+5,y-3,y+3,94,97,teal,1);
+        box(x-3,x+3,y-2,y+2,97,106,jade,1);
+        Y(x,y-3,y+3,105,4.55,teal);
+      }
+      Y(x,-5,5,105,8.6,steel);
+      for(const y of [-5,4]) {
+        Y(x,y,y+1,105,10.6,yellow,7);
+        circle(6,(u,v)=>rod([x,y,105],[x+8*u,y,105+8*v],1.3,ochre));
+      }
+      for(const y of [-9,9]) Y(x,y-1,y+1,105,4.35,ochre,2.75);
+      Y(x,-11,11,105,2.8,brass);
+      Y(x,-12,12,105,1.6,tin);
+    }
+    Z(0,-11,93,117,1.44,iron);
+    for(let i=0;i<13;i++) {
+      const y=-11+round(2*sin(i*.54));
+      box(i,i,y-1,y+1,109+floor(i*.35),117-floor(i/6),i<4?ivory:vermilion);
+    }
+    Z(0,-11,117,119,2,gold);
+  });
+
+  // Wind-cut sandstone. Each ledge is a convex section bounded by fracture
+  // planes. The bands follow one gently sloping bed across separate outcrops.
+  const clay=dye(0xcd7841), silt=dye(0xe29c5c);
+  function outcrop(cx,cy,w,d,top,phase,beds) {
+    for(let z=0;z<=top;z++) {
+      const t=z/top, swell=1-.18*t+.043*sin(10*t+phase)-.07*max(0,t-.91)/.09;
+      const u=cx+round(2*sin(4*t+phase)),v=cy+round(1.7*cos(7*t+phase));
+      for(let x=ceil(u-w*1.15);x<=u+w*1.15;x++) for(let y=ceil(v-d*1.15);y<=v+d*1.15;y++) {
+        const a=(x-u)/w,b=(y-v)/d;
+        // Strata run through the mass. Two intersecting joints split the
+        // upper bed into tilted slabs and a broken lip on the exposed side.
+        const joint=(x-cx)+.34*(y-cy)+round(1.6*sin((y-cy)*.45+phase))-w*.20;
+        const branch=(y-cy)-.38*(x-cx)-d*.32;
+        const split=joint>0?min(5,top*.19):0;
+        const crack=abs(joint)<1.02?min(10,top*.32):joint<-1 && abs(branch)<.85?3.5:0;
+        const crown=top-split-crack-max(0,round((x-cx)*.082+(y-cy)*.18));
+        if(z>crown) continue;
+        const edge=max(a+.14*b,-a+.07*b,b-.1*a,-b-.05*a,(a+b)*.76,(-a+b)*.68,
+                       (a-b)*.66,(-a-b)*.82,.93*b+.2*a,.84*a-.45*b,
+                       b+.22*max(0,1-abs(joint)*.28),-a+.18*max(0,1-abs(branch)*.31));
+        const h=z+floor(.091*x+.048*y+.72*sin(x*.19+phase)+split*.45);
+        const bed=beds.find(([height])=>h<=height);
+        if(edge<=swell+bed[2]) put(x,y,z,bed[1]);
+      }
+    }
+  }
+  function yucca(x,y,z,r) {
+    // Dried, fanned-out sword leaves with the old green growth underneath.
+    for(let i=0;i<10;i++) {
+      const a=i*2.4, reach=r*(.8+.42*cos(i*2)**2), h=r*(.66+(i%3)*.38);
+      const tip=[x+reach*cos(a),y+reach*sin(a),z+h];
+      const elbow=[x+reach*.55*cos(a),y+reach*.55*sin(a),z+h*.68];
+      const c=[moss,ochre,gold,moss,pine][i%5];
+      rod([x,y,z-2],elbow,1.58,c);
+      rod(elbow,tip,1.04,c);
+    }
+    oval(x,y,z,2.7,2.7,2,oak);
+  }
+  prop('canyon-rock','Red spire',90,70,80,[37,26],'Ironstone & sand',rust,silt,
+    'A split cap of wind-cut rock with dry yucca rooted in the seams.',()=>{
+    const beds=[[6,oxide,.05],[15,rust,.04],[19,clay,.09],[22,silt,.06],[31,rust,-.04],
+      [35,oxide,-.08],[38,rust,.03],[47,clay,.05],[52,rust,0],[55,silt,.04],
+      [65,rust,-.065],[70,silt,.075],[99,clay,.055]];
+    outcrop(-10,-8,23,22,76,.1,beds);
+    outcrop(17,-8,16,19,53,1,beds);
+    outcrop(-24,6,16,17,44,.6,beds);
+    outcrop(4,14,16,15,30,1.1,beds);
+    outcrop(31,10,10,10,17,2,beds);
+    outcrop(-17,24,10,8,10,3,beds);
+    yucca(29,12,17,6);
+    yucca(-31,12,44,6.8);
+    yucca(-1,18,30,6.7);
+    yucca(17,-10,53,6);
+    yucca(-21,-8,75,2.7);
+  });
+
+  prop('canyon-stone','Red ledge',44,36,28,[18,13],'Banded sandstone',rust,clay,
+    'A small ledge split along the same pale bedding plane as the taller spire.',()=>{
+    const beds=[[5,oxide,0],[10,rust,.035],[12,silt,.085],[16,rust,-.075],[20,clay,.04],[40,silt,.02]];
+    outcrop(-5,-3,13,11,27,.35,beds);
+    outcrop(9,-2,9,8,14,1.6,beds);
+    outcrop(-7,8,10,6,8,1.9,beds);
+    yucca(10,4,13,4.5);
+  });
+  prop('canyon-post','Bridge flag',16,16,34,6,'Faded pennant',vermilion,flax,
+    'A short wind-torn pennant tied above the hand rope.',()=>{
+    Z(-3,0,0,24,3.85,wood);
+    Z(-3,0,0,4,4.8,steel);
+    binding(-3,0,12,4.9,3);
+    Z(-3,0,22,24,4.2,teal);
+    Z(-3,0,24,32,1.45,brass);
+    Z(-3,0,32,33,2.05,gold);
+    for(let i=0;i<=10;i++) {
+      const j=round(1.8*sin(i*.58));
+      box(i-3,i-3,j-1,j+1,24+floor(i*.22),31-floor(i*.29),i<3?ivory:vermilion);
+    }
+    path([[-5,2,17],[-5,5,13],[-2,6,8]],1.1,canvas);
+  });
+
+  // Rail yard. Axles run across x on the wagon, across y on the tram.
+  function handwheel(x,y,z,r,c) {
+    Y(x,y,y+1,z,r,c,r-1.8);
+    circle(5,(u,v)=>rod([x,y,z],[x+(r-1)*u,y,z+(r-1)*v],.95,c));
+    Y(x,y-2,y+2,z,2,brass);
+  }
+  prop('rail-boxcar','Goods wagon',72,132,66,[31,60],'Faded boxcar red',red,zinc,
+    'A sliding end door reveals cargo. The arched roof carries a timber walk and two vents.',()=>{
+    for(const y of [-46,-32,32,46]) {
+      X(-26,25,y,7,2.4,iron);
+      for(const s of signs) {
+        const x=s*22;
+        X(x-2,x+2,y,7,7.4,steel);
+        X(x-3,x+3,y,7,6,iron);
+        X(x-4,x+4,y,7,3.2,zinc);
+      }
+    }
+    box(-26,25,-58,57,9,13,iron,2);
+    for(const s of signs) {
+      const x=s*28;
+      box(x-2,x+2,-59,58,11,16,steel,1);
+      for(const y of [-39,39]) {
+        box(x-2,x+2,y-11,y+11,6,11,iron,2);
+        for(const i of [-7,7]) X(x-3,x+3,y+i,8,3,zinc);
+        box(x-3,x+3,y-4,y+4,8,9,brass);
+      }
+      const y=s*60;
+      box(-30,29,y-1,y+1,10,15,steel,1);
+      box(-4,3,y-4,y+4,8,12,iron,1);
+      box(-6,5,y-5,y+5,8,12,steel,2);
+      for(const i of [-20,19]) Y(i,y-3,y+3,11,3.5,iron);
+    }
+    box(-30,29,-58,58,15,18,oak,1);
+    for(let x=-29;x<=24;x+=6) box(x,x+4,-57,57,18,19,pine);
+    // A real opening remains between the sliding panel and its jamb.
+    box(-29,29,-58,-56,19,49,red);
+    box(-29,-16,56,58,19,49,red);
+    box(15,29,56,58,19,49,red);
+    for(const s of signs) {
+      const x=s*29;
+      for(const b of [-56,18]) {
+        box(x-1,x+1,b,b+38,19,50,oxide);
+        for(let i=0;i<38;i+=5) box(x-2,x+2,b+i,b+i+3,19,49,vermilion);
+        rod([x*1.08,b+2,20],[x*1.08,b+36,47],1.45,red);
+      }
+      for(const y of [-56,-18,18,56]) {
+        box(x-2,x+2,y-2,y+2,16,52,steel,1);
+        for(const z of [21,42,47]) X(x-3,x+3,y,z,1.24,tin);
+      }
+      for(const z of [20,47]) box(x-2,x+2,-41,36,z,z+2,iron);
+      box(x-2,x+2,-35,0,20,47,red,1);
+      for(let y=-34;y<0;y+=5) box(x-3,x+3,y,y+3,21,46,rust);
+      for(const y of [-34,-3]) box(x-4,x+4,y,y+2,20,47,steel,1);
+      rod([x*1.14,-32,22],[x*1.14,-3,45],1.45,wood);
+      box(x-4,x+4,-6,-4,28,35,brass);
+      box(x-3,x+3,-58,58,16,18,red,1);
+    }
+    crate(-17,27,20,24,24,20,pine);
+    crate(4,-8,20,23,27,22,ochre);
+    crate(-21,-43,20,23,25,21);
+    for(const y of [-58,57]) {
+      for(const x of [-28,-23,-18,16,21,26]) box(x,x+3,y-1,y+1,19,48,vermilion);
+      for(const x of [-29,27]) box(x,x+2,y-2,y+2,17,50,steel,1);
+      for(const z of [18,48]) box(-29,29,y-2,y+2,z,z+2,iron);
+    }
+    box(-28,0,59,60,20,47,red);
+    for(let x=-27;x<0;x+=5) box(x,x+3,60,61,21,46,rust);
+    for(const x of [-28,-2]) box(x,x+2,60,62,19,48,steel);
+    for(const z of [20,45]) box(-28,0,61,62,z,z+2,pine);
+    rod([-25,62,23],[-3,62,44],1.36,pine);
+    box(-5,-3,62,64,29,36,brass,1);
+    for(const x of [-24,-6]) Y(x,61,64,47,2.22,zinc);
+    box(1,13,58,61,18,19,pine,1);
+    box(1,13,61,62,17,18,ochre,1);
+    for(const x of [18,26]) box(x,x+1,60,62,13,52,zinc,1);
+    for(let k=15;k<=51;k+=6) box(18,27,62,63,k,k+1,tin);
+    // Rolled roof, rain channels and standing transverse seams.
+    for(let x=-33;x<=32;x++) {
+      const z=round(58-7*((x+.5)/33)**2);
+      box(x,x,-59,59,50,z-1,steel);
+      box(x,x,-61,61,z-1,z,zinc);
+      for(let y=-60;y<=60;y+=15) box(x,x,y,y+1,z,z+2,steel);
+    }
+    for(const [x,y] of [[-21,16],[14,-24]]) {
+      for(let i=x-7;i<=x+7;i++) {
+        const z=round(58-7*((i+.5)/33)**2);
+        box(i,i,y-7,y+7,z,z+2,steel);
+        box(i,i,y-6,y+6,z+2,z+3,i===x-7||i===x+7?oxide:teal);
+        if(abs(i-x)<5) box(i,i,y-1,y+1,z+3,z+4,brass);
+      }
+    }
+    for(const x of [-33,31]) box(x,x+1,-60,60,50,52,red,1);
+    for(let y=-54;y<60;y+=15) box(-8,7,y,y+1,58,60,iron);
+    for(const x of [-6,-2,2]) box(x,x+2,-57,57,60,61,pine);
+    for(const x of [-6,-2,2]) {
+      for(const y of [-33+x,22+x]) box(x,x+2,y,y,61,61,wood);
+    }
+    for(const y of [-53,-19,19,53]) for(const x of [-5,3]) Z(x,y,61,62,.9,steel);
+    for(const [x,y] of [[-17,-38],[16,36]]) {
+      Z(x,y,55,58,7,steel);
+      Z(x,y,59,62,4.7,iron);
+      Z(x,y,62,63,6.5,teal);
+      Z(x,y,64,64,5,jade);
+      Z(x,y,65,65,2.6,brass);
+    }
+    Y(18,-62,-58,30,2,iron);
+    handwheel(18,-63,30,7,yellow);
+  });
+
+  prop('rail-tower','Water tower',70,70,110,[25,24],'Pine & verdigris',pine,teal,
+    'A ribbed cap shelters the staves. A chain braces the water spout.',()=>{
+    const cx=-5, cy=-5;
+    for(const a of signs) for(const b of signs) {
+      const x=cx+a*17,y=cy+b*17;
+      box(x-5,x+5,y-5,y+5,0,5,zinc,1);
+      box(x-4,x+4,y-4,y+4,6,11,iron,1);
+      rod([x,y,9],[cx+a*14,cy+b*14,51],3.85,wood);
+      for(const k of [13,42]) {
+        const u=k===13?x:x-2*a,v=k===13?y:y-2*b;
+        box(u-4,u+4,v-4,v+4,k,k+3,steel,1);
+        Y(u,v-5,v+5,k+1,1.65,brass);
+      }
+    }
+    for(const a of signs) for(const s of signs) {
+      rod([cx+s*16,cy+a*16,11],[cx-s*15,cy+a*15,43],1.84,pine);
+      rod([cx+a*16,cy+s*16,11],[cx+a*15,cy-s*15,43],1.84,wood);
+    }
+    Z(cx,cy,0,49,4.4,steel);
+    for(const y of [-21,11]) box(-30,20,y-3,y+3,45,50,oak,1);
+    for(let x=-29;x<=17;x+=6) box(x,x+4,-29,19,50,52,pine,1);
+    Z(cx,cy,52,55,25,iron);
+    // Long individual stave joints and a hand-painted cream waist band.
+    fill(-30,20,-30,20,55,88,(x,y,z)=>{
+      const u=x-cx,v=y-cy, angle=Math.atan2(v,u);
+      const seam=cos(28*angle)>.83;
+      if(hypot(u,v)>23.7+.042*(z-55)-(seam ? .84 : 0)) return;
+      if(between(z,68,74)) return ivory;
+      return seam?wood:pine;
+    });
+    for(const z of [56,65,79,86]) {
+      Z(cx,cy,z,z+2,25+(z-56)*.031,steel);
+      box(-14,-8,18,21,z-1,z+3,iron,1);
+      for(const x of [-13,-9]) Y(x,21,22,z+1,1.15,brass);
+    }
+    // Bent pipe, swivel flange and downturned filling sock.
+    Z(16,13,41,65,4.1,zinc);
+    Z(16,13,47,50,5.6,brass);
+    path([[16,13,46],[22,13,46],[28,13,46],[29,13,43],[29,13,38]],3.9,zinc);
+    X(20,22,13,46,5.3,brass);
+    X(24,25,13,46,5,steel);
+    Z(29,13,36,39,5.25,brass);
+    Z(29,13,28,35,4.65,iron);
+    Z(29,13,28,30,5.2,zinc);
+    rod([12,12,78],[29,13,48],1.02,iron);
+    handwheel(16,18,58,6,vermilion);
+    for(const x of [-27,-20]) box(x,x+1,14,16,3,55,iron);
+    for(let z=5;z<55;z+=6) box(-27,-19,16,17,z,z+1,zinc);
+    Z(cx,cy,88,89,27,steel);
+    Z(cx,cy,89,91,29,teal);
+    for(let z=91;z<=102;z++) {
+      const r=28-(z-91)*1.92;
+      Z(cx,cy,z,z,r,jade);
+    }
+    circle(8,(u,v)=>{
+      rod([cx+u*28,cy+v*28,91],[cx+u*5,cy+v*5,103],1.56,teal);
+      Z(round(cx+u*27),round(cy+v*27),91,93,1.45,brass);
+    },PI/8);
+    Z(cx,cy,101,103,7,brass);
+    Z(cx,cy,104,106,4,steel);
+    Z(cx,cy,107,108,6.4,teal);
+    Z(cx,cy,109,109,3.7,gold);
+  });
+
+  prop('rail-signal','Semaphore',26,22,88,9,'Signal red & ivory',vermilion,ivory,
+    'A counterweighted arm above a pair of hooded signal lenses.',()=>{
+    Z(-3,-1,0,4,9,steel);
+    rivets(-3,-1,5,6.5,6,tin);
+    Z(-3,-1,5,18,5.2,iron);
+    Z(-3,-1,17,70,3.12,ivory);
+    for(const z of [13,18,33,48,67]) Z(-3,-1,z,z+2,z<20?5.5:3.6,steel);
+    for(const x of [-10,-4]) box(x,x+1,-6,-5,6,70,steel);
+    for(let z=10;z<70;z+=6) box(-10,-4,-6,-5,z,z+1,zinc);
+    box(-10,4,-4,2,42,71,iron,3);
+    for(const [z,c] of [[50,amber],[63,scarlet]]) {
+      Y(-3,2,5,z,6.22,brass);
+      Y(-3,5,6,z,5.3,iron);
+      Y(-3,6,7,z,4.36,c);
+      for(let x=-9;x<=3;x++) {
+        const k=z+round(sqrt(39-(x+3)**2));
+        box(x,x,3,9,k,k+1,steel);
+      }
+    }
+    rod([-4,-1,67],[-6,-1,77],2.7,iron);
+    for(let i=-4;i<=18;i++) {
+      const z=round(74+i*.55);
+      box(i-6,i-6,-1,2,z-3,z+3,i>=10&&i<=14?ivory:vermilion);
+    }
+    Y(-6,-4,3,74,4.8,red);
+    Y(-6,3,5,74,2.65,gold);
+    rod([-10,-2,72],[-8,-2,20],.96,brass);
+  },[amber,scarlet]);
+
+  prop('rail-sleepers','Spare wheels',60,40,24,[27,18],'Creosote & steel',oak,zinc,
+    'A pair of dished wheels rests against strapped bundles of sleepers.',()=>{
+    for(let k=0;k<4;k++) for(let j=0;j<3;j++) {
+      const y=-19+9*j, x=-28+(k*3+j*2)%5;
+      box(x,x+53,y,y+7,5*k,5*k+4,(j+k)%3?wood:oak,1);
+      for(const i of [x+6,x+46]) Z(i,y+3,5*k+4,5*k+4,1.45,oak);
+    }
+    for(const x of [-22,21]) for(const y of [-15,-6,3]) {
+      box(x-2,x+2,y-2,y+2,19,20,steel,1);
+      Z(x,y,20,21,1.24,brass);
+    }
+    for(const x of [-16,15]) {
+      box(x,x+2,-19,6,19,21,steel,1);
+      for(const y of [-19,6]) box(x,x+2,y,y,1,20,steel);
+      box(x-1,x+3,-9,-5,21,22,brass,1);
+    }
+    for(const x of [-12,11]) {
+      Y(x,7,11,10,10.3,iron,6.7);
+      Y(x,11,12,10,10.6,zinc,8.4);
+      Y(x,12,13,10,8.3,rust,6.6);
+      circle(6,(a,b)=>rod([x,12,10],[x+7*a,12,10+7*b],1.08,zinc));
+      Y(x,7,14,10,3.5,steel);
+      Y(x,14,16,10,2.6,brass);
+      Y(x,16,16,10,1.53,iron);
+    }
+  });
+
+  prop('rail-tram','Freight tram',112,48,46,[51,20],'Red enamel & bone',vermilion,ivory,
+    'The motor hood leads on the right. Corner lanterns show both ways along the line.',()=>{
+    // A low underframe with separate wheel flanges, rods and bearing caps.
+    box(-49,48,-17,16,7,13,iron,2);
+    for(const x of [-41,-23,23,41]) {
+      Y(x,-19,19,7,2.5,zinc);
+      for(const s of signs) {
+        const y=s*16;
+        Y(x,y-2,y+2,7,7.3,steel);
+        Y(x,y-3,y+3,7,6.1,iron);
+        Y(x,y-4,y+4,7,4.7,red,3.1);
+        Y(x,y-5,y+5,7,2.5,brass);
+      }
+    }
+    for(const s of signs) for(const a of signs) {
+      const y=s*21;
+      rod([a*41,y,7],[a*23,y,7],1.2,zinc);
+      for(const x of [a*41,a*23]) Y(x,y-1,y+1,7,1.44,tin);
+    }
+    box(-52,51,-21,20,12,18,red,3);
+    box(-51,50,-22,21,16,19,ivory,2);
+    box(-50,49,-20,19,19,21,wood,1);
+    for(let i=-40;i<22;i+=6) box(i,i+4,-18,18,21,22,pine);
+    for(const s of signs) {
+      const x=s*52;
+      box(x-3,x+3,-19,18,8,14,steel,2);
+      for(const y of [-13,12]) X(x-3,x+3,y,10,4.1,iron);
+      box(x-3,x+3,-5,4,8,12,zinc,1);
+      const y=s*21;
+      box(-47,21,y-1,y+1,19,26,vermilion,1);
+      box(-47,23,y-1,y+1,25,27,ivory,1);
+      for(const i of [-44,-22,-1,20]) {
+        box(i-1,i+1,y-2,y+2,15,28,red,1);
+        Y(i,y-2,y+2,23,1.36,brass);
+      }
+      box(-12,10,y-1,y+1,8,14,iron,1);
+      for(let i=-8;i<10;i+=4) box(i,i+1,y-2,y+2,10,13,zinc);
+      box(-11,10,y-1,y+1,6,8,ochre,1);
+    }
+    // Load bay: lashed tool chests and a strapped roll of sailcloth.
+    crate(-39,-16,23,25,29,19);
+    crate(-12,-16,23,28,16,15,ochre);
+    X(-11,15,9,31,7.55,teal);
+    for(const x of [-7,10]) X(x,x+2,9,31,8.1,flax);
+    X(15,16,9,31,5.36,jade,3.85);
+    X(15,16,9,31,2.42,oak);
+    for(const x of [-34,-19]) {
+      box(x,x+1,-16,12,42,43,flax);
+      for(const y of [-17,13]) box(x,x+1,y,y,23,42,flax);
+    }
+    // Rounded power bonnet with its intake grille, cooling fan and horn.
+    box(19,49,-19,18,20,34,vermilion,5);
+    box(21,47,-18,17,33,36,red,3);
+    box(22,46,-17,16,35,37,vermilion,2);
+    for(const y of [-18,18]) {
+      box(23,42,y-1,y+1,22,32,ivory,2);
+      for(let x=26;x<=39;x+=3) box(x,x+1,y-2,y+2,24,30,iron,1);
+    }
+    box(47,50,-10,9,20,31,iron,2);
+    for(let z=22;z<=30;z+=3) box(49,51,-9,8,z,z+1,zinc,1);
+    Z(32,-3,37,38,9,iron);
+    Z(32,-3,38,39,9.4,brass,7.45);
+    circle(7,(u,v)=>rod([32+u*2,-3+v*2,39],[32+u*6-v*2,-3+v*6+u*2,39],1.14,zinc));
+    Z(32,-3,39,40,2.4,gold);
+    Z(26,10,37,41,2,brass);
+    X(24,33,10,42,1.98,brass);
+    X(32,34,10,42,3.26,gold);
+    X(34,34,10,42,1.9,oak);
+    box(40,44,-12,-8,37,38,oxide,1);
+    box(41,44,-10,-8,38,38,zinc);
+    // Stanchions behind the load, and broad corner lenses visible through
+    // a quarter turn. The larger warm driving light is on the +x nose.
+    for(const y of [-14,14]) {
+      Z(-46,y,20,33,1.33,zinc);
+      Z(-46,y,29,31,2.2,brass);
+    }
+    Y(-46,-14,14,33,1.34,tin);
+    for(const s of signs) {
+      const x=s*48, z=s===1?32:29, c=s===1?warm:scarlet;
+      box(x-4,x+4,11,19,18,z-1,red,2);
+      Z(x,15,z-5,z-4,6.18,iron);
+      Z(x,15,z-3,z+2,5.65,c);
+      Z(x,15,z+3,z+4,6.14,brass);
+      Z(x,15,z+5,z+5,4.4,red);
+      for(const dx of [-5,5]) box(x+dx,x+dx,17,18,z-3,z+2,steel);
+    }
+  },[warm,scarlet]);
+
+  return objects;
+})()
+];
+
+// Device preview, inlined from tools/stack.js for offline viewing.
+const SUN = [-0.56, -0.28, 0.78], TILT = 40;
+const rgb = c => [c >> 16 & 255, c >> 8 & 255, c & 255];
+const join = (r, g, b) => Math.max(0, Math.min(255, Math.round(r))) << 16 | Math.max(0, Math.min(255, Math.round(g))) << 8 | Math.max(0, Math.min(255, Math.round(b)));
+const scale = (c, k) => { const [r, g, b] = rgb(c); return join(r * k, g * k, b * k); };
+// Light is warm and shade is blue, so a turned face changes colour and not only brightness.
+const lit = (c, k) => { const [r, g, b] = rgb(c), d = k - 1; return k >= 1 ? join(r * (1 + d * 1.1) + d * 14, g * (1 + d) + d * 10, b * (1 + d * 0.7)) : join(r * (1 + d * 1.08), g * (1 + d), b * (1 + d * 0.78)); };
+
+// For every voxel that can be seen: which way its surface faces, and how open the space above and around it is.
+function surface(m) {
+  const { w, h, n, vox } = m, N = w * h * n, at = (x, y, z) => x >= 0 && y >= 0 && z >= 0 && x < w && y < h && z < n && vox[(z * h + y) * w + x] >= 0;
+  m.nx = new Int8Array(N); m.ny = new Int8Array(N); m.nz = new Int8Array(N); m.open = new Uint8Array(N); m.skin = new Uint8Array(N);
+  for (let z = 0; z < n; z++) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = (z * h + y) * w + x;
+    if (vox[i] < 0 || (at(x - 1, y, z) && at(x + 1, y, z) && at(x, y - 1, z) && at(x, y + 1, z) && at(x, y, z + 1))) continue;
+    let a = 0, b = 0, c = 0, shut = 0;
+    for (let k = -2; k <= 2; k++) for (let j = -2; j <= 2; j++) for (let l = -2; l <= 2; l++) if (at(x + l, y + j, z + k)) { a -= l; b -= j; c -= k; }
+    // Under an eave or between leaves it is darker: look outward for what stands over it.
+    for (let k = 1; k <= 3; k++) for (const [l, j] of [[0, 0], [k, 0], [-k, 0], [0, k], [0, -k]]) if (at(x + l * 2, y + j * 2, z + k * 3)) shut++;
+    const len = Math.hypot(a, b, c);
+    if (len < 4) { a = b = 0; c = 1; } else { a /= len; b /= len; c /= len; }
+    m.nx[i] = Math.round(a * 100); m.ny[i] = Math.round(b * 100); m.nz[i] = Math.round(c * 100);
+    m.open[i] = Math.max(0, 15 - shut); m.skin[i] = 1;
+  }
+  return m;
+}
+
+const brightness = (nx, ny, nz, open) => { const d = nx * SUN[0] + ny * SUN[1] + nz * SUN[2]; return (0.60 + 0.62 * Math.max(0, d) + 0.10 * Math.max(0, nz)) * (0.72 + 0.28 * open / 15); };
+
+// One view: colours (24 bit, -1 where there is nothing), heights in px above the ground, and the ground shadow.
+// `turn` is clockwise in radians. 0 shows the sheet as it was drawn: its bottom edge, the front, toward the viewer.
+function bake(m, turn, o = {}) {
+  const tilt = (o.tilt || TILT) * Math.PI / 180, squash = Math.sin(tilt), rise = Math.cos(tilt), { w, h, n, vox } = m;
+  const reach = Math.ceil(Math.hypot(w, h) / 2) + 2, L = reach + 3, up = Math.ceil(reach * squash + n * rise) + 3, down = Math.ceil(reach * squash) + 3;
+  const W = L * 2, H = up + down, col = new Int32Array(W * H).fill(-1), alt = new Uint8Array(W * H);
+  const c = Math.cos(turn), s = Math.sin(turn), lean = o.lean || 0;
+  const sun = [SUN[0] * c + SUN[1] * s, -SUN[0] * s + SUN[1] * c];      // the sun as the model sees it
+  const x2 = new Float64Array(W);
+  for (let z = 0; z < n; z++) {
+    const bend = Math.round(lean * (z / n) ** 1.6), oy = up - Math.round(z * rise);
+    for (let y = Math.max(0, oy - Math.ceil(reach * squash)); y <= Math.min(H - 1, oy + Math.ceil(reach * squash)); y++) {
+      const ey = (y + 0.5 - oy) / squash;
+      for (let x = 3; x < W - 3; x++) {
+        const ex = x + 0.5 - L - bend, ix = Math.floor(ex * c + ey * s + w / 2), iy = Math.floor(-ex * s + ey * c + h / 2);
+        if (ix < 0 || iy < 0 || ix >= w || iy >= h) continue;
+        const i = (z * h + iy) * w + ix, v = vox[i];
+        if (v < 0) continue;
+        const p = y * W + x;
+        alt[p] = Math.min(250, z);
+        if (m.glow.has(v)) { col[p] = v; continue; }
+        const d = (m.nx[i] * sun[0] + m.ny[i] * sun[1] + m.nz[i] * SUN[2]) / 100;
+        col[p] = lit(v, (0.60 + 0.62 * Math.max(0, d) + 0.10 * Math.max(0, m.nz[i] / 100)) * (0.72 + 0.28 * m.open[i] / 15));
+      }
+    }
+  }
+  // A dark line round the whole thing, and a thin shade where one part stands in front of another.
+  const out = col.slice(), z2 = alt.slice();
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+    const i = y * W + x;
+    if (col[i] >= 0) {
+      if (o.outline === false || m.glow.has(col[i])) continue;
+      let near = 0; for (const k of [i - 1, i + 1, i - W]) if (col[k] >= 0 && alt[k] > alt[i] + 7) near = 1;
+      if (near) out[i] = scale(col[i], 0.66);
+    } else if (o.outline !== false) {
+      let low = 999, from = -1; for (const k of [i - 1, i + 1, i - W, i + W]) if (col[k] >= 0 && alt[k] < low) { low = alt[k]; from = col[k]; }
+      if (from >= 0) { out[i] = m.glow.has(from) ? scale(from, 0.45) : scale(from, 0.34); z2[i] = low; }
+    }
+  }
+  return { W, H, left: L, up, col: out, alt: z2, squash, rise };
+}
+
+// Where the sun does not reach the ground: calls put(x, y) in ground px (not squashed) from the middle of the object.
+function cast(m, turn, put) {
+  const c = Math.cos(turn), s = Math.sin(turn), seen = new Set();
+  for (let z = 0; z < m.n; z++) for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) {
+    if (!m.skin[(z * m.h + y) * m.w + x]) continue;
+    const a = x + 0.5 - m.w / 2, b = y + 0.5 - m.h / 2, gx = Math.round(a * c - b * s - z * SUN[0] / SUN[2]), gy = Math.round(a * s + b * c - z * SUN[1] / SUN[2]), key = (gy + 999) * 4096 + gx + 999;
+    if (!seen.has(key)) { seen.add(key); put(gx, gy, z); }
+  }
+}
+
+const $ = id => document.getElementById(id), view=$('view'), ctx=view.getContext('2d');
+const state={spin:false,turn:15};
+let model,obj;
+function setObject(index) {
+  obj=OBJECTS[index];
+  W=obj.w; H=obj.h; COUNT=obj.count; VIEW=obj.view;
+  view.width=view.height=VIEW;
+  Array.from($('objects').children).forEach((el,i)=>el.setAttribute('aria-pressed',i===index));
+  $('paints').replaceChildren();
+  obj.paints.forEach((p,i)=>{
+    const el=document.createElement('button');
+    el.className='swatch';
+    el.title=p.name; el.setAttribute('aria-label',p.name);
+    el.style.background=p.trim?'linear-gradient(135deg,rgb('+p.a+') 50%,rgb('+p.trim+') 50%)':'rgb('+p.a+')';
+    el.onclick=()=>paint(i);
+    $('paints').append(el);
+  });
+  paint(0);
+}
+function paint(i) {
+  const p=obj.paints[i], s=obj.build(p), sheet=$('sheet'), scale=obj.sheetScale;
+  $('paintLabel').textContent=p.name;
+  Array.from($('paints').children).forEach((el,j)=>el.setAttribute('aria-pressed',j===i));
+  sheet.width=s.width; sheet.height=s.height;
+  sheet.style.width=sheet.width*scale+'px'; sheet.style.height=sheet.height*scale+'px';
+  sheet.getContext('2d').putImageData(new ImageData(s.data,s.width,s.height),0,0);
+  $('ticks').style.gridTemplateColumns='repeat('+COUNT+','+(W*scale)+'px)';
+  $('ticks').replaceChildren(...Array.from({length:COUNT},(_,z)=>{
+    const d=document.createElement('div'); d.textContent=z; return d;
+  }));
+  $('sheetHint').textContent=COUNT+' slices of '+W+' × '+H+' px, from bottom to top. '+obj.note;
+  const vox=new Int32Array(W*H*COUNT).fill(-1);
+  for(let z=0;z<COUNT;z++) for(let y=0;y<H;y++) for(let x=0;x<W;x++){
+    const j=(y*s.width+z*W+x)*4;
+    if(s.data[j+3]) vox[(z*H+y)*W+x]=join(s.data[j],s.data[j+1],s.data[j+2]);
+  }
+  model=surface({vox,w:W,h:H,n:COUNT,glow:new Set(s.emissive.map(c=>join(...c)))});
+  render();
+}
+function render() {
+  const t=state.turn*Math.PI/180, f=bake(model,t), night=$('night').checked;
+  const px=ctx.createImageData(VIEW,VIEW), ground=new Int32Array(VIEW*VIEW);
+  const ox=VIEW/2-4, oy=Math.round(VIEW/2+COUNT*.37);
+  for(let j=0;j<ground.length;j++) {
+    const x=j%VIEW, y=Math.floor(j/VIEW);
+    ground[j]=((x+y*2)%23===0 && (x*3+y)%5<2)?0x787472:((x*3+y*7)%13<3?0x686669:0x6d6b6c);
+  }
+  const shadow=new Set();
+  cast(model,t,(x,y)=>shadow.add((oy+Math.round(y*f.squash))*VIEW+x+ox));
+  for(const k of shadow) ground[k]=lit(ground[k],.55);
+  let l=VIEW,r=0,top=VIEW,bot=0;
+  for(let y=0;y<f.H;y++) for(let x=0;x<f.W;x++){
+    const c=f.col[y*f.W+x], X=ox+x-f.left,Y=oy+y-f.up;
+    if(c<0) continue;
+    ground[Y*VIEW+X]=c;
+    l=min(l,X);r=max(r,X);top=min(top,Y);bot=max(bot,Y);
+  }
+  ground.forEach((c,j)=>{
+    const dark=night&&!model.glow.has(c), [r,g,b]=rgb(c);
+    const i=j*4;
+    px.data[i]=dark ? Math.floor(r*.30) : r;
+    px.data[i+1]=dark ? Math.floor(g*.36) : g;
+    px.data[i+2]=dark ? Math.floor(b*.52) : b;
+    px.data[i+3]=255;
+  });
+  ctx.putImageData(px,0,0);
+  $('readout').textContent=(r-l+1)+' × '+(bot-top+1)+' px';
+  $('turn').value=Math.round(state.turn)%360;
+  $('turnOut').textContent=$('turn').value+'°';
+}
+let last=0,request=0;
+function tick(now) {
+  if (!state.spin) return;
+  state.turn=(state.turn+min(100,now-last)*.024)%360;
+  last=now; render(); request=requestAnimationFrame(tick);
+}
+function setSpin(on) {
+  state.spin=on; $('spin').setAttribute('aria-pressed',on);
+  cancelAnimationFrame(request);
+  if(on) {last=performance.now();request=requestAnimationFrame(tick);}
+}
+$('spin').onclick=()=>setSpin(!state.spin);
+$('reset').onclick=()=>{setSpin(false);state.turn=0;$('night').checked=false;render();};
+$('turn').oninput=e=>{setSpin(false);state.turn=+e.target.value;render();};
+$('night').onchange=render;
+
+var stage = $("stage"), dragging = false, lastX = 0;
+stage.addEventListener("pointerdown", function (e) {
+  dragging = true; lastX = e.clientX; setSpin(false);
+  try { stage.setPointerCapture(e.pointerId); } catch (err) {}
+});
+stage.addEventListener("pointermove", function (e) {
+  if (!dragging) return;
+  state.turn = ((state.turn + (e.clientX - lastX) * 0.8) % 360 + 360) % 360;
+  lastX = e.clientX;
+  render();
+});
+function endDrag() { dragging = false; }
+stage.addEventListener("pointerup", endDrag);
+stage.addEventListener("pointercancel", endDrag);
+stage.addEventListener("keydown", function (e) {
+  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+  e.preventDefault();
+  setSpin(false);
+  state.turn = ((state.turn + (e.key === "ArrowRight" ? 5 : -5)) % 360 + 360) % 360;
+  render();
+});
+
+OBJECTS.forEach(function (o, i) {
+  var b = document.createElement("button");
+  b.type = "button";
+  b.id = "object-" + o.id;
+  b.textContent = o.name;
+  b.addEventListener("click", function () { setObject(i); });
+  $("objects").appendChild(b);
+});
+
+setObject(0);
+</script>
+</body>
+</html>

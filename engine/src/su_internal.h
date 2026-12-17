@@ -31,14 +31,14 @@ enum { SU_LEVELS = 12, SU_GLOW_FIRST = 208 };
 typedef struct { int16_t x, y; uint16_t w, h; uint32_t body, rows; } su_pic;      // rows: where every 16th row begins
 typedef struct { uint32_t at[6]; uint8_t w, h, n, pad[5]; } su_skin;              // five groups of runs, see tools/pack.js
 typedef struct { uint16_t code; uint8_t advance, pad; uint16_t row[14]; } su_letter;
-typedef struct { uint16_t w, h, things, marks, vw, vh, top, pad; uint32_t chars, flags, cells, thing, pic, mark, map, low, mat, heights; } su_level_head;
+typedef struct { uint16_t w, h, things, marks, vw, vh, top, strips; uint32_t chars, flags, cells, thing, pic, mark, map, low, mat, heights, plan, left; } su_level_head;
 typedef struct {
     char magic[4];
     uint32_t version, size, defs, pics, skins, levels, letters, ramp_end;
     uint32_t at_palette, at_dim, at_remap, at_ways, at_defs, at_pics, at_skins, at_levels, at_letters;
     uint32_t squash, rise, unsquash, pad;      // 16.16
 } su_pack;
-_Static_assert(sizeof(su_def) == 24 && sizeof(su_pic) == 16 && sizeof(su_skin) == 32 && sizeof(su_letter) == 32 && sizeof(su_level_head) == 56 && sizeof(su_pack) == 88, "tools/pack.js writes these");
+_Static_assert(sizeof(su_def) == 24 && sizeof(su_pic) == 16 && sizeof(su_skin) == 32 && sizeof(su_letter) == 32 && sizeof(su_level_head) == 64 && sizeof(su_pack) == 88, "tools/pack.js writes these");
 
 extern struct su_open {
     const uint8_t *base; const su_pack *head;
@@ -47,11 +47,19 @@ extern struct su_open {
     // The ground as the camera sees it: colours, then heights for 4 x 4 px and what grows for 8 x 8, and the
     // heights of the land itself every 16 px.
     const uint8_t *map, *low, *mat, *heights;
-    int w, h, vw, vh, top, nthings, nmarks;
+    const uint8_t *plan;               // which strip of 320 rows comes where, from the north; NULL when the level is one picture
+    int w, h, vw, vh, top, nthings, nmarks, left;      // left: px of the land west of what is stored. map, low and mat point that much before it
 } su_p;
 // The picture: a colour from the palette, and how high above sea level that pixel is. At one place in the picture what
 // is higher is nearer to the camera, so comparing heights puts everything in front of what is behind it.
 extern uint8_t su_fb[SU_PX_H][SU_PX_W], su_hb[SU_PX_H][SU_PX_W];
+enum { SU_STRIP = 320 };
+// Where row y of the ground is in map (px 1), low (px 4) or mat (px 8). y counts from the top of the level in steps of px.
+static inline __attribute__((always_inline)) int su_strip_row(int y, const int px) {
+    if (!su_p.plan) return y;
+    const int at = (unsigned)y / (unsigned)(SU_STRIP / px);
+    return y + (su_p.plan[at] - at) * (SU_STRIP / px);
+}
 typedef struct { int x, y; } su_view;                    // the px of su_p.map in the picture's upper left corner
 extern su_view su_v;
 // Where a place is in the picture, in px. z is px above sea level.

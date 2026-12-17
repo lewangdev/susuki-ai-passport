@@ -1,0 +1,74 @@
+// rail: the plan lists the strips from the south, where one starts, to the north. docs/art.md. A is the boss's place as well: the northernmost Z counts
+plan ABCABDBCDABCA
+strip A
+,===,
+,===,
+,=Z=b
+D===,
+,===,
+,===C
+,===,
+,===,
+heights
+22222
+22222
+22222
+22222
+22222
+22222
+22222
+22222
+strip B
+,===,
+,===c
+ttTtt
+,===,
+,===,
+D===,
+,===E
+,===,
+heights
+22222
+22222
+22222
+22222
+22222
+22222
+22222
+22222
+strip C
+,===,
+A===,
+,===,
+,~~~,
+,===,
+,===D
+E===,
+,===,
+heights
+22222
+22222
+22222
+20002
+22222
+22222
+22222
+22222
+strip D
+,===,
+ttTtt
+,===C
+,=~~,
+,=~~,
+ttTtt
+,===,
+,===,
+heights
+22222
+22222
+22222
+22002
+22002
+22222
+22222
+22222
