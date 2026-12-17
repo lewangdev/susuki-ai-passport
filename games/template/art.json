@@ -1,0 +1,22 @@
+{
+  "tilt": 38,
+  "objects": {
+    "HERO": { "id": "swordsman-run", "headings": 32 },
+    "MAPLE": { "id": "maple", "paints": [0, 1], "headings": 32, "solid": 4 },
+    "GRASS": { "id": "grass", "paints": [0, 2], "headings": 8, "sway": 2, "outline": false },
+    "LANTERN": { "id": "lantern", "headings": 16, "light": { "radius": 44, "strength": 190, "z": 14 } }
+  },
+  "tiles": {
+    "MEADOW": { "colors": ["#3c6a42", "#467749", "#528551"], "scatter": [{ "object": "GRASS", "perTile": 0.7 }] },
+    "PATH": { "colors": ["#8b7152", "#9a7f5c", "#a78b66"], "edge": { "into": "MEADOW", "width": 5, "wobble": 7 } }
+  },
+  "legend": {
+    ".": { "tile": "MEADOW" },
+    "#": { "tile": "PATH" },
+    "T": { "tile": "MEADOW", "object": "MAPLE", "paint": "any", "heading": "any" },
+    "L": { "tile": "MEADOW", "object": "LANTERN" },
+    "S": { "tile": "PATH", "mark": "START" }
+  },
+  "outside": "T",
+  "levels": { "MEADOW": "meadow.txt" }
+}

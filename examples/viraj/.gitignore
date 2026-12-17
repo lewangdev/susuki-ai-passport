@@ -1,3 +1,0 @@
-# Optional overrides from bake_tiles and bake_cars
-/art/sprites/route[0-9]*.png
-/art/sprites/drive/car[0-9]*.png

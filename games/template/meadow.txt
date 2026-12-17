@@ -1,0 +1,11 @@
+// One letter is a cell of 32 x 32 px. art.json's "legend" says what each letter is.
+TTTTTTTTTTTTTT
+T....L.....T.T
+T..T....##...T
+T......##..L.T
+T.L...##..T..T
+T....##......T
+T.T..#....T..T
+T....S..L....T
+T..T....T....T
+TTTTTTTTTTTTTT

@@ -1,8 +1,7 @@
-/target
+/build
 /out
 /.claude
-/web/pkg
-
-/web/img
-/.wrangler
-/web/rainstrike/
+.DS_Store
+port/passport/managed_components
+port/passport/sdkconfig
+port/passport/sdkconfig.old

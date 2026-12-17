@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# One command for everything. Run it without arguments for help.
+set -euo pipefail
+cd "$(dirname "$0")"
+help() {
+    cat <<'T'
+./susuki list                     the games in games/
+./susuki new NAME                 copy games/template to games/NAME
+./susuki run NAME                 play in a window (macOS). Keys: up, down, Return; T tilts with the mouse
+./susuki bench NAME [options]     no window: the stand-in player plays, PASS or FAIL. --help lists the options
+./susuki sheet NAME               draw every object at eight headings into build/NAME/sheet.png
+./susuki test                     the engine's tests, and every game's bench
+./susuki firmware NAME            build build/NAME/FoloToy-AI-Passport-full.bin with ESP-IDF 5.5.3
+./susuki perf NAME                count the instructions a picture takes, in an emulated ESP32-C3
+./susuki flash NAME PORT          write the game to a device. Replaces what is on it
+T
+}
+need_game() { [[ -f "games/${1:-}/art.json" ]] || { echo "No game \"${1:-}\". There are: $(ls games | xargs)" >&2; exit 2; }; }
+host() {            # host NAME: builds build/NAME/play when something it needs is newer
+    local name="$1" out="build/$1" window=()
+    mkdir -p "$out"
+    if [[ ! -f "$out/pack.bin" || -n "$(find "games/$name" assets/objects.json tools/pack.js fonts -newer "$out/pack.bin" -type f -print -quit)" ]]; then node tools/pack.js "games/$name" --out "$out"; fi
+    if [[ ! -x "$out/play" || -n "$(find "games/$name" engine port/host "$out/pack.h" susuki -newer "$out/play" -type f -print -quit)" ]]; then
+        [[ "$(uname)" == Darwin ]] && window=(-DSU_WINDOW -fobjc-arc port/host/window_mac.m -framework Cocoa -framework AudioToolbox)
+        "${CC:-cc}" -std=gnu11 -O2 -g -Wall -Wextra -Werror ${SU_CFLAGS:-} -Iengine/include -Iengine/src -Iport/host -I"$out" "games/$name"/*.c engine/src/*.c port/host/host.c ${window[@]+"${window[@]}"} -o "$out/play"
+    fi
+}
+idf() {
+    local root="${AI_PASSPORT_IDF_ROOT:-$HOME/esp/esp-idf-v5.5.3}"
+    if ! command -v idf.py >/dev/null || [[ "$(idf.py --version)" != "ESP-IDF v5.5.3" ]]; then
+        [[ -f "$root/export.sh" ]] || { echo "Install ESP-IDF v5.5.3, or set AI_PASSPORT_IDF_ROOT to it." >&2; exit 1; }
+        set +u; source "$root/export.sh" >/dev/null; set -u
+    fi
+    [[ "$(idf.py --version)" == "ESP-IDF v5.5.3" ]] || { echo "ESP-IDF v5.5.3 is needed." >&2; exit 1; }
+}
+cmd="${1:-help}"; shift || true
+case "$cmd" in
+    list) ls games ;;
+    new)
+        name="${1:-}"
+        [[ "$name" =~ ^[a-z][a-z0-9-]{1,23}$ ]] || { echo "A name is a-z, 0-9 and -, for example: ./susuki new moon-garden" >&2; exit 2; }
+        [[ ! -e "games/$name" ]] || { echo "games/$name is there already." >&2; exit 2; }
+        cp -R games/template "games/$name"
+        id="$(echo "$name" | tr -d - | cut -c1-12)"
+        sed -i.bak -e "s/\.id = \"template\", \.title = \"Template\"/.id = \"$id\", .title = \"$name\"/" -e "1s/.*/\/\/ $name/" "games/$name/game.c"; rm -f "games/$name/game.c.bak"
+        echo "games/$name is ready: ./susuki bench $name" ;;
+    run) need_game "${1:-}"; host "$1"; mkdir -p "build/$1/saves"; exec "build/$1/play" "build/$1/pack.bin" --window --save "build/$1/saves" "${@:2}" ;;
+    bench) need_game "${1:-}"; host "$1"; exec "build/$1/play" "build/$1/pack.bin" --bench "${@:2}" ;;
+    sheet) need_game "${1:-}"; node tools/pack.js "games/$1" --out "build/$1" --sheet ;;
+    test) exec tests/run.sh ;;
+    firmware) need_game "${1:-}"; host "$1"; idf; exec tools/firmware.sh "$1" ;;
+    perf) need_game "${1:-}"; host "$1"; idf; exec tools/perf.sh "$1" ;;
+    flash)
+        need_game "${1:-}"; [[ -n "${2:-}" ]] || { echo "Which port? For example: ./susuki flash $1 /dev/cu.usbmodem1101" >&2; exit 2; }
+        [[ -f "build/$1/FoloToy-AI-Passport-full.bin" ]] || { echo "First: ./susuki firmware $1" >&2; exit 2; }
+        idf; exec python -m esptool --chip esp32c3 --port "$2" --baud 460800 write_flash 0x0 "build/$1/FoloToy-AI-Passport-full.bin" ;;
+    help|-h|--help) help ;;
+    *) help; exit 2 ;;
+esac
