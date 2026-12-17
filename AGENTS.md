@@ -42,6 +42,7 @@ picture: a change that compiles can still look wrong.
 
 | Path | What |
 | --- | --- |
+| `docs/tutorial.md` | From a new game to the device, step by step |
 | `engine/include/susuki.h` | The whole API, with comments. Read this first |
 | `engine/src/` | The engine. No ESP-IDF, no floating point, no allocation. It knows no game |
 | `games/template/` | The smallest whole game, about 70 lines: start here |
@@ -78,6 +79,9 @@ before, and what a device really measured. The emulator's count does not predict
 - Turn houses 15 to 20 degrees off the grid, so two sides show. Give levels `heights`; flat land looks flat.
 - Tall things hide what is behind them. `su_cam.clear` makes whatever stands before the player see-through.
 - Glowing colours (`emissive` in the art) and UI colours are never shaded. At most 32 glowing colours in a game.
+- Code that runs for every pixel is marked `SU_HOT`, which keeps it in RAM and never inlined. Inlined into a caller in
+  flash it would fight the art for the 16 KB cache. After a change, `nm` must show it at `0x4038...`, not `0x42...`.
+- The device port fuses gyroscope and accelerometer samples through `su_feel`; games only read `tilt_x` and `tilt_y`.
 - Tilt exists only on Motion models. A game must be playable without it. Call `su_tilt_center` when play starts or goes
   on, stop the clock while `tilt` is `SU_TILT_STEADY`, and pause and go on with the buttons when it turns `SU_TILT_OFF`.
 - No LVGL. The engine owns the panel, so it also blacks out the round corners.
