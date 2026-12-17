@@ -22,7 +22,7 @@
 - `valley.c` 开头的 `CUT`、`SAFE`、`BURN`；`maple.h` 的 `HEARTS`、`CHIEF_HP`。
 - 举刀时间 `raise`、间隔 `cool` 在 `foe_tick`，都带一点运气，所以 `--seed` 会改变战斗。
 - 主角速度 0.8，山贼 0.5，影首 0.52（最后三格血 0.66）。
-- 天色在 `light_of_day`，对白在 `valley.c` 上部，一行最多 8 个字。
+- 天色在 `light_of_day`，对白在 `valley.c` 上部，一行最多 8 个字；英文第一行约 16 个字母，第二行约 14 个，再长会碰到翻页箭头。
 
 ## 文件
 

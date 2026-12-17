@@ -14,8 +14,8 @@ static su_sway hand;
 static int scene, shown, taught, lost_tilt, steer_by;
 static int32_t clock_ticks;
 static bool won, new_best, leaning, steady, gave_up, done_once;
-static const char *const steer_names[] = { "按键", "体感" };
-static su_choice steering = { "操作", steer_names, 2, &steer_by };
+static const char *const steer_names[] = { SU_T("按键", "Keys"), SU_T("体感", "Tilt") };
+static su_choice steering = { SU_T("操作", "Steer"), steer_names, 2, &steer_by };
 
 static const su_sfx sfx_move[] = { { SU_SQUARE, 18, 520, 0, 40, 0, 0 } };
 static const su_sfx sfx_won[] = { { SU_PULSE, 40, 523, 0, 200, 2, 0 }, { SU_PULSE, 40, 659, 0, 200, 2, 140 }, { SU_PULSE, 40, 784, 0, 200, 2, 280 }, { SU_PULSE, 45, 1047, 0, 700, 2, 420 } };
@@ -56,7 +56,7 @@ static void start(int which) {
 
 static void play(const su_input *in) {
     if (leaning && in->tilt == SU_TILT_STEADY) return;               // the world waits
-    if (leaning && in->tilt == SU_TILT_OFF) { leaning = false; gave_up = true; lost_tilt++; go(PAUSE); note = "体感断开，换按键"; note_left = 200; return; }
+    if (leaning && in->tilt == SU_TILT_OFF) { leaning = false; gave_up = true; lost_tilt++; go(PAUSE); note = SU_T("体感断开，换按键", "Use buttons now"); note_left = 200; return; }
     if (in->hold[SU_OK] && !says[0] && hero.hp > 0 && quest != DAWN) { go(PAUSE); return; }
     int steer = in->down[SU_DOWN] ? 100 : in->down[SU_UP] ? -100 : 0;
     if (leaning) { steer = su_abs(in->tilt_x) < 8 ? 0 : su_clamp((in->tilt_x - (in->tilt_x < 0 ? -8 : 8)) * 5 / 2, -100, 100); if (steer) su_awake(); }
@@ -103,10 +103,15 @@ static void flame(int x, int y, bool lit) {
 static void middle(int y, int colour, const char *s) { su_label((SU_W - su_text_w(s)) / 2, y, colour, s); }
 
 static void hud(void) {
+    // English lines are longer: they stand higher, and the arrow stays below them.
+    const int tip_y = SU_EN ? 20 : 34, note_y = SU_EN && quest != DUEL ? 20 : 34, highest = !SU_EN ? 42 : quest == DUEL ? 58 : 43;
     for (int i = 0; i < HEARTS; i++) heart(12 + i * 9, 10, i < hero.hp);
     if (quest >= LIGHT) for (int i = 0; i < LAMPS; i++) flame(87 + i * 8, 9, i < lamps_lit);
     const foe *c = valley_chief();
-    if (quest == DUEL) { su_label(12, 18, SU_PINK, "影首"); su_rect(38, 23, 70, 6, SU_BLACK); su_bar(39, 24, 68, 4, c->b.hp, CHIEF_HP, chief_in_light() ? SU_GOLD : SU_PURPLE); }
+    if (quest == DUEL) {
+        const int x = SU_EN ? 46 : 38;
+        su_label(12, 18, SU_PINK, SU_T("影首", "Chief")); su_rect(x, 23, 108 - x, 6, SU_BLACK); su_bar(x + 1, 24, 106 - x, 4, c->b.hp, CHIEF_HP, chief_in_light() ? SU_GOLD : SU_PURPLE);
+    }
 
     fx gx, gy; int sx, sy;
     if (valley_goal(&gx, &gy) && !(quest == DUEL && chief_in_light())) {
@@ -115,7 +120,7 @@ static void hud(void) {
         else if (valley_way(&gx, &gy)) {                             // the way round the woods, not the way the crow flies
             const su_ang way = su_toward(gx - hero.x, (gy - hero.y) / 3 * 2);
             su_project(hero.x, hero.y, 12, &sx, &sy);
-            const int ax = su_clamp(sx + (su_sin14(way) * 36 >> 14), 14, 105), ay = su_clamp(sy - (su_cos14(way) * 34 >> 14), 42, 126);
+            const int ax = su_clamp(sx + (su_sin14(way) * 36 >> 14), 14, 105), ay = su_clamp(sy - (su_cos14(way) * 34 >> 14), highest, 126);
             su_arrow(ax, ay, 8, way, SU_BLACK); su_arrow(ax, ay, 6, way, SU_GOLD);
         }
     }
@@ -127,15 +132,15 @@ static void hud(void) {
         if (su_ticks() / 20 % 2) su_arrow(104, 145, 3, SU_DEG(180), SU_GOLD);
         return;
     }
-    if (steady) { middle(34, SU_WHITE, "拿稳，别动"); return; }
-    if (note_left && (note_left > 30 || note_left / 4 % 2)) su_strip(34, SU_GOLD, note);
-    else if (taught < 420 && quest != DUEL) middle(34, SU_WHITE, leaning ? "左右倾斜转身" : taught < 210 ? "上键：向左转" : "下键：向右转");
+    if (steady) { middle(tip_y, SU_WHITE, SU_T("拿稳，别动", "Hold still")); return; }
+    if (note_left && (note_left > 30 || note_left / 4 % 2)) su_strip(note_y, SU_GOLD, note);
+    else if (taught < 420 && quest != DUEL) middle(tip_y, SU_WHITE, leaning ? SU_T("左右倾斜转身", "Tilt to turn") : taught < 210 ? SU_T("上键：向左转", "UP: turn left") : SU_T("下键：向右转", "DOWN: turn right"));
     if (hero.hp <= 0 || quest == DAWN) return;
-    static const char *const deeds[] = { "", "确定：出剑", "确定：说话", "确定：打开", "确定：点火" };
+    static const char *const deeds[] = { "", SU_T("确定：出剑", "OK: strike"), SU_T("确定：说话", "OK: talk"), SU_T("确定：打开", "OK: open"), SU_T("确定：点火", "OK: light") };
     const deed d = valley_deed();
     if (d != WALK) su_strip(140, SU_GOLD, deeds[d]);
-    else if (!walking) su_strip(140, SU_WHITE, "确定：往前走");
-    else if (taught < 900 && quest != DUEL) su_strip(140, SU_SILVER, taught < 600 ? "确定：停下" : "长按确定：暂停");
+    else if (!walking) su_strip(140, SU_WHITE, SU_T("确定：往前走", "OK: walk on"));
+    else if (taught < 900 && quest != DUEL) su_strip(140, SU_SILVER, taught < 600 ? SU_T("确定：停下", "OK: stop") : SU_T("长按确定：暂停", "Hold OK: pause"));
 }
 
 static void draw(void) {
@@ -152,23 +157,23 @@ static void draw(void) {
     if (now != TITLE && !(now == OVER && won)) su_dim(0, 0, SU_W, SU_H);
     if (now == SETTINGS) { su_settings_draw(); return; }
     if (now == TITLE) {
-        su_title(11, SU_WHITE, SU_RED, "枫灯剑客");
-        su_small(22, 42, SU_BLACK, "MAPLE LANTERN"); su_small(21, 41, SU_GOLD, "MAPLE LANTERN");
+        if (SU_EN) { su_title(4, SU_WHITE, SU_RED, "Maple"); su_title(27, SU_WHITE, SU_RED, "Lantern"); }
+        else { su_title(11, SU_WHITE, SU_RED, SU_T("枫灯剑客", "")); su_small(22, 42, SU_BLACK, "MAPLE LANTERN"); su_small(21, 41, SU_GOLD, "MAPLE LANTERN"); }
         su_battery_draw(94, 3);
-        snprintf(text, sizeof text, "最快：%d分%02d秒", saved.best / 60, saved.best % 60);
-        su_strip(142, SU_GOLD, shown && shown < 360 ? "歪一歪，他会动" : saved.best ? text : "把天亮抢回来");
-        su_menu_draw(&menu, 107, (const char *const[]){ "开始冒险", "系统设置" });
+        snprintf(text, sizeof text, SU_T("最快：%d分%02d秒", "Best: %dm %02ds"), saved.best / 60, saved.best % 60);
+        su_strip(142, SU_GOLD, shown && shown < 360 ? SU_T("歪一歪，他会动", "Tilt me!") : saved.best ? text : SU_T("把天亮抢回来", "Bring back dawn"));
+        su_menu_draw(&menu, 107, (const char *const[]){ SU_T("开始冒险", "Start"), SU_T("系统设置", "Settings") });
     } else if (now == PAUSE) {
-        su_window(30, 84, "暂停");
-        su_menu_draw(&menu, 60, (const char *const[]){ "继续冒险", "系统设置", "回到标题" });
+        su_window(30, 84, SU_T("暂停", "Paused"));
+        su_menu_draw(&menu, 60, (const char *const[]){ SU_T("继续冒险", "Resume"), SU_T("系统设置", "Settings"), SU_T("回到标题", "Title") });
         if (note_left) su_strip(130, SU_WHITE, note);
     } else {
-        su_window(won ? 12 : 24, 100, won ? "天亮了" : "灯火熄了");
+        su_window(won ? 12 : 24, 100, won ? SU_T("天亮了", "It's dawn!") : SU_T("灯火熄了", "Lights out"));
         const int secs = (int)(clock_ticks / SU_TICK_HZ);
-        if (won) snprintf(text, sizeof text, new_best ? "新纪录%d分%02d秒" : "用了%d分%02d秒", secs / 60, secs % 60);
-        else snprintf(text, sizeof text, quest == DUEL ? "影首还剩%d格" : "点亮了%d座石灯", quest == DUEL ? valley_chief()->b.hp : lamps_lit);
+        if (won) snprintf(text, sizeof text, new_best ? SU_T("新纪录%d分%02d秒", "Record: %dm %02ds") : SU_T("用了%d分%02d秒", "Time: %dm %02ds"), secs / 60, secs % 60);
+        else snprintf(text, sizeof text, quest == DUEL ? SU_T("影首还剩%d格", "Chief HP left: %d") : SU_T("点亮了%d座石灯", "Lamps lit: %d"), quest == DUEL ? valley_chief()->b.hp : lamps_lit);
         su_text_mid(won ? 46 : 58, won ? SU_GOLD : SU_SKY, text);
-        su_menu_draw(&menu, won ? 72 : 84, won ? (const char *const[]){ "再来一次", "回到标题" } : (const char *const[]){ lamps_lit ? "从灯下再起" : "再试一次", "回到标题" });
+        su_menu_draw(&menu, won ? 72 : 84, won ? (const char *const[]){ SU_T("再来一次", "Play again"), SU_T("回到标题", "Title") } : (const char *const[]){ lamps_lit ? SU_T("从灯下再起", "Continue") : SU_T("再试一次", "Try again"), SU_T("回到标题", "Title") });
     }
 }
 
@@ -219,4 +224,4 @@ static void report(void) {
     if (scene == 8) su_check("after a defeat it goes on from the lamp", revived == 1);
 }
 
-const su_game game = { .id = "maplelantern", .title = "枫灯剑客 Maple Lantern", .idle_secs = 120, .start = start, .tick = tick, .draw = draw, .autoplay = autoplay, .done = done, .report = report };
+const su_game game = { .id = "maplelantern", .title = SU_T("枫灯剑客 Maple Lantern", "Maple Lantern"), .idle_secs = 120, .start = start, .tick = tick, .draw = draw, .autoplay = autoplay, .done = done, .report = report };

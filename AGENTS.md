@@ -20,8 +20,9 @@ Run from the repository root. The desktop needs a C compiler and Node; firmware 
 ./susuki run NAME                          # opens a window on the user's screen: only when they want to play
 ```
 
-`SU_DEMO=1 ./susuki firmware NAME` builds one that plays itself, in `build/NAME/demo/`: it shows on the serial port what
-real pictures cost. `./susuki flash NAME PORT` replaces what is on a device. Ask first, every time.
+`SU_LANG=en` before any of these makes the English version, in `build/NAME-en/`. `SU_DEMO=1 ./susuki firmware NAME`
+builds one that plays itself, in `build/NAME/demo/`: it shows on the serial port what real pictures cost.
+`./susuki flash NAME PORT` replaces what is on a device. Ask first, every time.
 
 ## When somebody asks for a game in a sentence
 
@@ -81,6 +82,8 @@ before, and what a device really measured. The emulator's count does not predict
 - The picture is 240 x 320. The camera looks down at 40 degrees and never turns: things turn under it. One world unit is
   2 px. The UI has its own grid of 120 x 160: ten Chinese characters a line at most, eight in a window or a strip. Keep text 8 px from the edge.
 - Only letters found in the game's `.c` and `.h` files are packed. Text made another way needs its letters in the code.
+- Text is `SU_T("中文", "English")`, one source for both languages. English is wider: about 16 letters in a window or a
+  strip, 14 in the second line of a dialogue. Look at pictures of both, and use `SU_EN` where the layout has to differ.
 - Set `su_cam` in `tick`, never in `draw`: the device draws the ground of the next picture while the last one is sent.
 - What moves must be `"live": true` in `art.json`. `su_draw` lays it on the slope; `su_draw_pose` takes any pitch, roll and
   height. Show depth with it: lean into bends, dip when braking, leave the ground at a crest.

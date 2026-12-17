@@ -135,7 +135,24 @@ else { su_title(11, SU_WHITE, SU_RED, "月亮花园"); su_menu_draw(&menu, 107, 
 - 游戏自己的选项用 `su_choice` 加进去，最多两行，例如《夜班邮差》的“操作：体感 / 按键”。
 - `su_draw_pose` 要求物体在 `art.json` 里是 `"live": true`。
 
-## 8. 让它检查自己
+## 8. 加上英文
+
+文字用 `SU_T` 写，中文在前，英文在后：
+
+```c
+su_strip(142, SU_GOLD, SU_T("找到四盏石灯", "Find 4 lamps"));
+```
+
+```sh
+SU_LANG=en ./susuki bench moon-garden --shot out/en.png --at 300
+SU_LANG=en ./susuki firmware moon-garden            # 产物在 build/moon-garden-en/
+```
+
+- 英文比中文宽，一行大约 16 个字母，画面上要重新看一遍。需要挪位置时用 `SU_EN ? 48 : 40`。
+- 标题太长就分成两行，写法见《夜班邮差》的 `draw()`。
+- 只要用了 `SU_T`，`./susuki test` 就会检查英文版里有没有漏翻的中文，并让代玩程序把英文版也玩一遍。
+
+## 9. 让它检查自己
 
 `autoplay` 替玩家操作，`done` 说明何时结束，`report` 写出必须成立的事：
 
@@ -149,7 +166,7 @@ su_check("every lantern can be reached", found == lanterns && lanterns > 0);
 for s in 1 2 3 4 5; do ./susuki bench moon-garden --seed $s | grep -E "PASS|FAIL"; done
 ```
 
-## 9. 放到设备上
+## 10. 放到设备上
 
 ```sh
 ./susuki firmware moon-garden

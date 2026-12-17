@@ -50,7 +50,7 @@ Write the answers and your decisions into `games/NAME/DESIGN.md`: a later change
    saved, and a hint on the screen for every button during the first seconds.
 
 After each step run the bench and **open the picture**. The stand-in leaves the title at once: `--shot out/title.png --at 5`. Ask of it: can I see at once who I am, where to go, and what is
-dangerous? Does it look solid? Is any text cut off or over something? A window or a strip holds **eight** Chinese letters a line.
+dangerous? Does it look solid? Is any text cut off or over something? A window or a strip holds **eight** Chinese letters a line, or about 16 English ones.
 
 ## 4. It is finished when
 
@@ -62,6 +62,7 @@ dangerous? Does it look solid? Is any text cut off or over something? A window o
   `./susuki test` runs them.
 - You have looked at pictures of the title, the beginning, the middle, the special thing, winning, losing and the settings.
 - A first run by somebody who does not know it yet has a fair chance: the stand-in player wins with time or health to spare.
+- All text is `SU_T("中文", "English")`, and you have looked at the same pictures built with `SU_LANG=en`.
 - `./susuki test` passes, and `./susuki firmware NAME` builds. Without ESP-IDF say so, and do not call the firmware done.
 
 When something cannot be reached, say what and why. Do not leave it out of the report.

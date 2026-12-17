@@ -37,15 +37,15 @@ SFX(sfx_roar, { SU_NOISE, 70, 220, 90, 700, 40, 0 }, { SU_SQUARE, 44, 110, 62, 7
 SFX(sfx_word, { SU_SQUARE, 20, 440, 520, 50, 0, 0 });
 SFX(sfx_heal, { SU_SINE, 50, 784, 0, 160, 4, 0 }, { SU_SINE, 50, 1175, 0, 320, 4, 120 });
 
-// ---- what is said: who, and two lines of at most eight letters ---------------------------------------------------
-static const char *const elder_asks[][3] = { { "村长", "山贼抢走了火种，", "石灯全都灭了。" }, { "村长", "火种在西边山寨，", "请你夺回来！" } };
-static const char *const elder_waits[][3] = { { "村长", "跟着金色箭头走，", "去西边山寨吧。" } };
-static const char *const elder_lamps[][3] = { { "村长", "点亮三座石灯，", "北边荆棘会烧开。" } };
-static const char *const granny_tea[][3] = { { "茶婆婆", "来，喝口热茶，", "伤马上就好。" } };
-static const char *const granny_done[][3] = { { "茶婆婆", "茶喝完啦。", "当心，别硬拼。" } };
-static const char *const child_tip[][3] = { { "小樵", "影首最怕火光！", "黑地里砍不动他。" } };
-static const char *const ember_found[][3] = { { "火种", "剑上燃起了火！", "去点亮三座石灯。" } };
-static const char *const chief_speaks[][3] = { { "影首", "黑夜是我的铠甲，", "你伤不了我！" } };
+// ---- what is said: who, and two lines of at most eight letters. English: 96 and 87 dots wide ---------------------------------------------------
+static const char *const elder_asks[][3] = { { SU_T("村长", "Elder"), SU_T("山贼抢走了火种，", "Bandits took"), SU_T("石灯全都灭了。", "our ember.") }, { SU_T("村长", "Elder"), SU_T("火种在西边山寨，", "Win it back from"), SU_T("请你夺回来！", "the west camp!") } };
+static const char *const elder_waits[][3] = { { SU_T("村长", "Elder"), SU_T("跟着金色箭头走，", "Follow the arrow"), SU_T("去西边山寨吧。", "to their camp.") } };
+static const char *const elder_lamps[][3] = { { SU_T("村长", "Elder"), SU_T("点亮三座石灯，", "Light 3 lamps to"), SU_T("北边荆棘会烧开。", "clear the path.") } };
+static const char *const granny_tea[][3] = { { SU_T("茶婆婆", "Granny"), SU_T("来，喝口热茶，", "Drink some tea,"), SU_T("伤马上就好。", "feel better!") } };
+static const char *const granny_done[][3] = { { SU_T("茶婆婆", "Granny"), SU_T("茶喝完啦。", "The tea is gone."), SU_T("当心，别硬拼。", "Take care!") } };
+static const char *const child_tip[][3] = { { SU_T("小樵", "Little Qiao"), SU_T("影首最怕火光！", "The Chief fears"), SU_T("黑地里砍不动他。", "light. Use fire!") } };
+static const char *const ember_found[][3] = { { SU_T("火种", "The ember"), SU_T("剑上燃起了火！", "The sword burns!"), SU_T("去点亮三座石灯。", "Light 3 lamps.") } };
+static const char *const chief_speaks[][3] = { { SU_T("影首", "The Chief"), SU_T("黑夜是我的铠甲，", "Night guards me."), SU_T("你伤不了我！", "You can't win!") } };
 #define SPEAK(p) speak(p, (int)(sizeof(p) / sizeof *(p)))
 static void turn_page(void) { for (int i = 0; i < 3; i++) says[i] = pages[page_at][i]; SU_PLAY(sfx_word); }
 static void speak(const char *const (*what)[3], int n) { pages = what; page_count = n; page_at = 0; turn_page(); }
@@ -197,7 +197,7 @@ static void put_out(void) {                                     // the Chief blo
     if (hero.mode == SLASH) act(&hero, IDLE);
     su_cam.shake = 5; SU_PLAY(sfx_roar); su_puff(c->b.x, c->b.y, 14, 18, COLOR_VIOLET, FX(1.6), 46, 2);
     lost_in_round = 0; c->cool = 50; act(&c->b, IDLE);
-    tell("火盆灭了，再点！");
+    tell(SU_T("火盆灭了，再点！", "Relight the fire!"));
 }
 
 static void strike_lands(void) {
@@ -208,10 +208,10 @@ static void strike_lands(void) {
         f->awake = true;
         if (f->chief && glinting(f)) {
             parries++; act(&f->b, HURT); f->b.t = -52; throw_back(&f->b, hero.x, hero.y, FX(1.4));
-            SU_PLAY(sfx_parry); su_cam.shake = 3; su_puff(mx, my, 18, 16, SU_WHITE, FX(1.5), 24, 4); tell("弹开了！快砍！");
+            SU_PLAY(sfx_parry); su_cam.shake = 3; su_puff(mx, my, 18, 16, SU_WHITE, FX(1.5), 24, 4); tell(SU_T("弹开了！快砍！", "Parried! Strike!"));
         }
         if (f->chief && !chief_in_light()) {
-            if (f->b.mode != HURT) { SU_PLAY(sfx_clang); throw_back(&hero, f->b.x, f->b.y, FX(1.5)); if (!told_dark || !note_left) tell("先去点亮火盆！"); told_dark = true; }
+            if (f->b.mode != HURT) { SU_PLAY(sfx_clang); throw_back(&hero, f->b.x, f->b.y, FX(1.5)); if (!told_dark || !note_left) tell(SU_T("先去点亮火盆！", "Light the fire!")); told_dark = true; }
             su_puff(mx, my, 18, 8, COLOR_VIOLET, FX(1.0), 24, 4);
             continue;
         }
@@ -219,7 +219,7 @@ static void strike_lands(void) {
         su_puff(mx, my, 16, 10, f->chief ? COLOR_VIOLET : SU_WHITE, FX(1.3), 22, 5); su_puff(mx, my, 16, 5, COLOR_FLAME, FX(1.0), 26, 3);
         if (f->b.hp <= 0) {
             act(&f->b, DIE); throw_back(&f->b, hero.x, hero.y, FX(1.6)); SU_PLAY(sfx_kill); kills++; su_cam.shake = f->chief ? 6 : 3;
-            if (f->chief) { quest = DAWN; survey(); tell("天，要亮了！"); su_music(NULL, NULL, NULL); walking = false; }
+            if (f->chief) { quest = DAWN; survey(); tell(SU_T("天，要亮了！", "Dawn is coming!")); su_music(NULL, NULL, NULL); walking = false; }
             continue;
         }
         SU_PLAY(sfx_hit);
@@ -264,11 +264,11 @@ static void kindle(beacon *f) {
     hero.heading = su_toward(f->x - hero.x, f->y - hero.y); cut(); hero.heading = su_toward(f->x - hero.x, f->y - hero.y);
     su_puff(f->x, f->y, 22, 24, COLOR_FLAME, FX(1.3), 56, 2); su_puff(f->x, f->y, 22, 10, SU_GOLD, FX(1.0), 70, 1);
     if (f->court) {                                             // the light blinds him: that is the moment to strike
-        foe *c = valley_chief(); act(&c->b, HURT); c->b.t = -66; c->cool = 0; lost_in_round = 0; tell("他怕光！快砍！"); survey(); return;
+        foe *c = valley_chief(); act(&c->b, HURT); c->b.t = -66; c->cool = 0; lost_in_round = 0; tell(SU_T("他怕光！快砍！", "Dazzled! Strike!")); survey(); return;
     }
     last_lamp = (int)(f - fires); lamps_lit++; hero.hp = su_clamp(hero.hp + 2, 0, HEARTS);
-    if (lamps_lit < LAMPS) { tell(lamps_lit == 1 ? "还剩两座石灯" : "还剩一座石灯"); survey(); return; }
-    shut(false); SU_PLAY(sfx_burn); task(CLIMB); tell("北边荆棘烧开了！");
+    if (lamps_lit < LAMPS) { tell(lamps_lit == 1 ? SU_T("还剩两座石灯", "2 lamps to go") : SU_T("还剩一座石灯", "1 lamp to go")); survey(); return; }
+    shut(false); SU_PLAY(sfx_burn); task(CLIMB); tell(SU_T("北边荆棘烧开了！", "The thorns burn!"));
 }
 
 static void talk(int who) {
@@ -279,8 +279,8 @@ static void talk(int who) {
     else if (tea_drunk) SPEAK(granny_done); else SPEAK(child_tip);
 }
 static void talked(void) {                                      // the last page is read: off to the next thing
-    if (pages == elder_asks) { task(EMBER); tell("去西边山寨！"); }
-    if (pages == ember_found) tell("跟着箭头去点灯");
+    if (pages == elder_asks) { task(EMBER); tell(SU_T("去西边山寨！", "Go to the camp!")); }
+    if (pages == ember_found) tell(SU_T("跟着箭头去点灯", "Follow the arrow"));
     if (pages == chief_speaks) return;
     face_goal(); walking = true;
 }

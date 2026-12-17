@@ -48,8 +48,8 @@ static void draw(void) {
     su_draw(OBJ_HERO, 0, hero.x, hero.y, 0, hero.heading, hero.walking ? su_frame(OBJ_HERO) : 0, SU_PLAIN);
     char text[16];
     snprintf(text, sizeof text, "%d/%d", found, lanterns);
-    su_label(12, 10, SU_GOLD, "石灯"); su_label(40, 10, SU_WHITE, text);
-    if (found == lanterns) su_label(30, 60, SU_WHITE, "都找到了");
+    su_label(12, 10, SU_GOLD, SU_T("石灯", "Lamps")); su_label(SU_EN ? 48 : 40, 10, SU_WHITE, text);
+    if (found == lanterns) su_label(30, 60, SU_WHITE, SU_T("都找到了", "All found"));
 }
 
 // The stand-in player: turn toward the nearest lantern not seen yet.

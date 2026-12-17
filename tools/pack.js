@@ -176,13 +176,14 @@ function buildLevel(name, file, art, objects, ramps) {
 }
 
 // ---- letters ---------------------------------------------------------------------------------------------------
-function lettersOf(dir) {
+function lettersOf(dir, english) {
   const set = new Set();
   for (let c = 32; c < 127; c++) set.add(c);
   const read = d => fs.readdirSync(d, { withFileTypes: true }).forEach(e => {
     if (e.isDirectory()) read(path.join(d, e.name));
     else if (/\.[ch]$/.test(e.name)) {
-      const text = fs.readFileSync(path.join(d, e.name), "utf8").replace(/\/\*[^]*?\*\/|\/\/[^\n]*/g, "");
+      let text = fs.readFileSync(path.join(d, e.name), "utf8").replace(/\/\*[^]*?\*\/|\/\/[^\n]*/g, "");
+      if (english) text = text.replace(/\bSU_T\(\s*"(?:[^"\\]|\\.)*"\s*,/g, "");      // the Chinese half of SU_T("中文", "English")
       for (const ch of text) if (ch.codePointAt(0) > 126) set.add(ch.codePointAt(0));
     }
   });
@@ -225,7 +226,7 @@ function main() {
   if (rampEnd > 81) fail("at most five ramps");
   const objects = Object.entries(art.objects || {}).map(([n, s]) => loadObject(n, s, dirs, art));
   const levels = Object.entries(art.levels || {}).map(([n, f]) => buildLevel(n, path.join(game, f), art, objects, ramps));
-  const font = makeFont(lettersOf(game));
+  const font = makeFont(lettersOf(game, process.env.SU_LANG === "en"));
 
   const count = new Map(), glow = [];
   for (const o of objects) for (const g of o.glow) if (!glow.includes(g)) glow.push(g);
