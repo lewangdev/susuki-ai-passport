@@ -133,7 +133,7 @@ void boss_tick(void) {
 void boss_draw(void) {
     if (boss.y < me.y - FX(250) || boss.dead > DYING - 24) return;
     const plan *p = &plans[boss.id]; const int t = (int)su_ticks(), look = (boss.hits > 2 || (boss.dead && boss.dead % 10 < 3)) ? SU_FLASH : SU_PLAIN;
-    su_pose q = { boss.x, boss.y, 0, SU_DEG(180), 0, 0 };
+    su_pose q = { boss.x, boss.y, 0, TURNED, 0, 0 };
     int paint = boss.rage || boss.dead;
     if (boss.id == LEVEL_MELT) paint = !boss.open ? 0 : boss.rage || boss.dead ? 2 : 1;
     const int n = boss.beat;
@@ -150,7 +150,7 @@ void boss_draw(void) {
         if (!boss.here) rise = 0;
         for (int i = 5; i > 0; i--) {                                  // the rest of it, loop after loop
             const int up = su_sin14((su_ang)(i * 9000 + t * 260)) / 900 + rise * (6 - i) / 9 - 14;
-            su_pose l = { boss.x + su_sin14((su_ang)(i * 8000 + t * 300)) * 3 * i, boss.y - su_fx(8 + i * 11), su_fx(up - 8), SU_DEG(180), 0, 0 };
+            su_pose l = { boss.x + su_sin14((su_ang)(i * 8000 + t * 300)) * 3 * i, boss.y - su_fx(8 + i * 11), su_fx(up - 8), TURNED, 0, 0 };
             if (rise > 6) su_draw_pose(OBJ_LINK, 0, &l, 0, look | SU_NO_SHADOW);
         }
         q.alt = su_fx(rise / 2 - 32 + (boss.act == CHARGE && n > 40 && n < 120 ? 0 : 4)); if (q.alt > 0) q.alt = 0;
@@ -158,8 +158,8 @@ void boss_draw(void) {
     }
     su_draw_pose(p->obj, paint, &q, 0, look);
     if (boss.open && !boss.down) su_glow(boss.x, front(), 14, boss.act == BEAM && n < 62 ? 20 + n : 30, 200);
-    if (boss.id == LEVEL_DOCKS && !boss.dead) { bool out = false; for (int i = 0; i < DROPS; i++) out = out || drops[i].t; if (!out) su_draw(OBJ_CLAW, 0, boss.x + FX(26), boss.y + FX(14), FX(22) + su_sin14((su_ang)(t * 500)) * 8, SU_DEG(180), 0, SU_PLAIN); }
+    if (boss.id == LEVEL_DOCKS && !boss.dead) { bool out = false; for (int i = 0; i < DROPS; i++) out = out || drops[i].t; if (!out) su_draw(OBJ_CLAW, 0, boss.x + FX(26), boss.y + FX(14), FX(22) + su_sin14((su_ang)(t * 500)) * 8, TURNED, 0, SU_PLAIN); }
     if (boss.act == CHARGE && n < 46 && !boss.dead && boss.here) for (int i = 0; i < 4; i++) { int sx, sy; if (su_project(boss.aim, front() + su_fx(12 + i * 20), 0, &sx, &sy)) su_arrow(sx, sy, 6, SU_DEG(180), (n + i * 3) % 12 < 6 ? SU_RED : SU_GOLD); }
     if (boss.act == POUR && n > 8 && n < 56) { su_glow(ladle >= 0 ? su_fx(30) : su_fx(130), me.y, 14, 30, n % 12 < 6 ? 220 : 90); }
-    if (ladle) { const fx x = ladle > 0 ? ladle_y - FX(10) : FX(170) - ladle_y; su_pose l = { x, me.y, FX(10), SU_DEG(180), 0, (ladle > 0 ? 1 : -1) * 1200 }; su_draw_pose(OBJ_LADLE, 0, &l, 0, SU_PLAIN); su_glow(x, me.y, 16, 40, 210); }
+    if (ladle) { const fx x = ladle > 0 ? ladle_y - FX(10) : FX(170) - ladle_y; su_pose l = { x, me.y, FX(10), TURNED, 0, (ladle > 0 ? 1 : -1) * 1200 }; su_draw_pose(OBJ_LADLE, 0, &l, 0, SU_PLAIN); su_glow(x, me.y, 16, 40, 210); }
 }

@@ -11,8 +11,9 @@ const objects = {
   COIL: live("boss-coil", { paints: [0, 1] }), NODE: live("boss-coil-node", { paints: [0, 1] }), EEL: live("boss-eel", { paints: [0, 1] }), LINK: live("boss-eel-link"), STAMPER: live("boss-stamper", { paints: [0, 1] }), FIST: live("boss-stamper-fist"), FURNACE: live("boss-furnace", { paints: [0, 1, 2] }), LADLE: live("boss-furnace-ladle"),
   TRAM: live("rail-tram"), JET: live("jet", { paints: [0, 1] }), FLAME: live("flame", { shadow: false }), SPARK: live("spark", { shadow: false }), STEAM: live("steam", { shadow: false }), STAMP: live("stamp"),
 };
+const FACE = 160;                                                            // the way machines and bosses face: TURNED in rivet.h
 // From which sides each of them is ever seen: the rest is not stored (docs/art.md, "faces").
-for (const n of "CLAW PROW ANCHOR SPIDER LOCO CART COIL NODE EEL LINK STAMPER FIST FURNACE LADLE CRANE TRAM JET FLAME SPARK STEAM STAMP GATE WAVE ROLLER BEAMER BOMB".split(" ")) objects[n].faces = [168, 192];
+for (const n of "CLAW PROW ANCHOR SPIDER LOCO CART COIL NODE EEL LINK STAMPER FIST FURNACE LADLE CRANE TRAM JET FLAME SPARK STEAM STAMP GATE WAVE ROLLER BEAMER BOMB".split(" ")) objects[n].faces = [FACE - 12, FACE + 12];
 for (const n of ["RUN", "JUMP", "PRONE", "HURT", "DIE"]) objects[n].faces = [-45, 45];
 for (const n of ["CRAB", "GUNNER", "DRONE"]) objects[n].faces = [110, 250];
 const D15 = 165, scene = {};
@@ -22,7 +23,7 @@ const set = (ground, list) => { const out = {}; list.forEach(([letter, name, id,
 const road = (name, more) => ({ "=": { tile: name }, "Z": { tile: name, mark: "BOSS" }, "j": { tile: name, mark: "JET" }, "k": { tile: name, mark: "STAMP" }, ...more });
 const levels = {
   DOCKS: { file: "levels/docks.txt", base: "SEA", legend: { ...road("PLANKS"), "~": { tile: "SEA" }, ",": { tile: "QUAY" },
-    ...set("QUAY", [["A", "SHACK", "dock-shack", lamp(40, 170, 30)], ["B", "MAST", "dock-mast", {}], ["C", "CRATES", "dock-crates", {}], ["D", "NETS", "dock-nets", {}], ["E", "POST", "dock-post", {}]]), "p": { tile: "QUAY", object: "POST" }, "P": { tile: "QUAY", object: "POST" } } },
+    ...set("QUAY", [["A", "SHACK", "dock-shack", lamp(40, 170, 30), 14], ["B", "MAST", "dock-mast", {}, 14], ["C", "CRATES", "dock-crates", {}, 14], ["D", "NETS", "dock-nets", {}, 14], ["E", "POST", "dock-post", {}, 14]]), "p": { tile: "QUAY", object: "POST" }, "P": { tile: "QUAY", object: "POST" } } },
   YARD: { file: "levels/yard.txt", base: "GRAVEL", legend: { ...road("DECK"), "-": { tile: "DECK_LINE" }, "~": { tile: "DRYDOCK" }, ",": { tile: "GRAVEL" }, "<": { tile: "BELT_L" }, ">": { tile: "BELT_R" },
     ...set("GRAVEL", [["A", "RIBS", "yard-ribs", {}], ["B", "SCREW", "yard-screw", {}], ["C", "SHEETS", "yard-plates", {}], ["D", "DRUMS", "yard-drums", {}], ["E", "WORKLAMP", "yard-lamp", lamp(60, 210, 60)]]) } },
   CANYON: { file: "levels/canyon.txt", base: "ABYSS", legend: { ...road("PLANKS"), "~": { tile: "ABYSS" }, ",": { tile: "REDROCK" },

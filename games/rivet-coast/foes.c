@@ -272,12 +272,12 @@ void foes_draw(void) {
         case CRAB: su_draw(OBJ_CRAB, 0, f->x, f->y, f->z, f->heading, f->t / 6, look); break;
         case GUNNER: su_draw(OBJ_GUNNER, 0, f->x, f->y, 0, f->heading, f->t % 130 < 70 ? f->t / 6 : 0, look); break;
         case DRONE: { su_pose p = { f->x, f->y, f->z + su_sin14((su_ang)(f->t * 900)) * 8, f->heading, -1200, 0 }; su_draw_pose(OBJ_DRONE, 0, &p, f->t / 2, look); break; }
-        case ROLLER: su_draw(OBJ_ROLLER, 0, f->x, f->y, 0, SU_DEG(180), f->t / 4, look); break;
-        case CART: su_draw(OBJ_CART, 0, f->x, f->y, 0, SU_DEG(180), 0, look); su_glow(f->x, f->y, 14, 30, 190); break;
+        case ROLLER: su_draw(OBJ_ROLLER, 0, f->x, f->y, 0, TURNED, f->t / 4, look); break;
+        case CART: su_draw(OBJ_CART, 0, f->x, f->y, 0, TURNED, 0, look); su_glow(f->x, f->y, 14, 30, 190); break;
         case TURRET: su_draw(OBJ_TURRET, f->state, f->x, f->y, 0, f->heading, 0, look); if (f->state == 2) su_glow(f->x, f->y, 20, 24, 170); break;
-        case BEAMER: { const int n = f->t % 190; su_draw(OBJ_BEAMER, n >= 100 && n < 156, f->x, f->y, 0, SU_DEG(180), 0, look); if (n >= 100 && n < 156) su_glow(f->x, f->y, 18, 14 + (n - 100) / 2, 220); break; }
-        case GATE: su_draw(OBJ_GATE, f->state, f->x, f->y, 0, SU_DEG(180), 0, look); if (!f->state) su_glow(f->x, f->y + FX(8), 14, 30, 190); break;
-        case MINE: su_draw(OBJ_BOMB, 0, f->x, f->y, 0, SU_DEG(180), f->t / 12, look); break;
+        case BEAMER: { const int n = f->t % 190; su_draw(OBJ_BEAMER, n >= 100 && n < 156, f->x, f->y, 0, TURNED, 0, look); if (n >= 100 && n < 156) su_glow(f->x, f->y, 18, 14 + (n - 100) / 2, 220); break; }
+        case GATE: su_draw(OBJ_GATE, f->state, f->x, f->y, 0, TURNED, 0, look); if (!f->state) su_glow(f->x, f->y + FX(8), 14, 30, 190); break;
+        case MINE: su_draw(OBJ_BOMB, 0, f->x, f->y, 0, TURNED, f->t / 12, look); break;
         case ITEM: {
             const fx up = FX(5) + su_sin14((su_ang)(f->t * 800)) * 10; const int obj = f->arg == BOOTS ? OBJ_BOOTS : f->arg == CAN ? OBJ_CAN : OBJ_TOOLBOX;
             su_draw(obj, obj == OBJ_TOOLBOX ? f->arg : 0, f->x, f->y, up, f->heading, 0, SU_PLAIN); su_glow(f->x, f->y, 8, 26, 170); break; }
@@ -287,8 +287,8 @@ void foes_draw(void) {
     for (int i = 0; i < DROPS; i++) {
         const drop *d = &drops[i]; if (!d->t) continue;
         const int left = d->warn - d->t;
-        if (left > 0) { ring(d->x, d->y, d->radius, d->t % 10 < 5 ? SU_RED : SU_GOLD); if (left < 14) su_draw(d->obj, 0, d->x, d->y, su_fx(left * 8), SU_DEG(180), 0, SU_PLAIN); }
-        else if (d->obj != OBJ_BOMB) su_draw(d->obj, 0, d->x, d->y, -left > d->stay ? su_fx((-left - d->stay) * 8) : 0, SU_DEG(180), 0, SU_PLAIN);
+        if (left > 0) { ring(d->x, d->y, d->radius, d->t % 10 < 5 ? SU_RED : SU_GOLD); if (left < 14) su_draw(d->obj, 0, d->x, d->y, su_fx(left * 8), TURNED, 0, SU_PLAIN); }
+        else if (d->obj != OBJ_BOMB) su_draw(d->obj, 0, d->x, d->y, -left > d->stay ? su_fx((-left - d->stay) * 8) : 0, TURNED, 0, SU_PLAIN);
     }
     for (int i = 0; i < SHELLS; i++) if (shells[i].life > 0) su_draw(OBJ_SHELL, shells[i].paint, shells[i].x, shells[i].y, shells[i].z - FX(3), 0, 0, SU_NO_SHADOW);
     for (int i = 0; i < SHOTS; i++) if (shots[i].life > 0) {
@@ -297,7 +297,7 @@ void foes_draw(void) {
     }
     for (int i = 0; i < SWEEPS; i++) {
         const sweep *s = &sweeps[i]; if (!s->on) continue;
-        if (!s->high) { for (int k = 0; k < 4; k++) su_draw(OBJ_WAVE, 0, su_fx(38 + k * 28), s->y, 0, SU_DEG(180), 0, SU_NO_SHADOW); su_glow(su_fx(MIDDLE), s->y, 4, 60, 150); }
+        if (!s->high) { for (int k = 0; k < 4; k++) su_draw(OBJ_WAVE, 0, su_fx(38 + k * 28), s->y, 0, TURNED, 0, SU_NO_SHADOW); su_glow(su_fx(MIDDLE), s->y, 4, 60, 150); }
         else {
             int x0, x1, y; su_project(su_fx(30), s->y, 11, &x0, &y); su_project(su_fx(130), s->y, 11, &x1, &y);
             int gx, gy; su_project(su_fx(30), s->y, 0, &gx, &gy); su_dim(x0, gy, x1 - x0, 2);                  // its shadow says that it is up in the air
@@ -305,5 +305,5 @@ void foes_draw(void) {
             su_glow(su_fx(56), s->y, 12, 40, 200); su_glow(su_fx(104), s->y, 12, 40, 200);
         }
     }
-    for (int i = 0; i < BLASTS; i++) if (blasts[i].t) { const blast *b = &blasts[i]; if (b->t < 14) su_draw(OBJ_FLAME, 0, b->x, b->y, 0, SU_DEG(180), b->t / 4, SU_NO_SHADOW); su_glow(b->x, b->y, 12, b->big ? 100 : 60, 240 - b->t * 10); }
+    for (int i = 0; i < BLASTS; i++) if (blasts[i].t) { const blast *b = &blasts[i]; if (b->t < 14) su_draw(OBJ_FLAME, 0, b->x, b->y, 0, TURNED, b->t / 4, SU_NO_SHADOW); su_glow(b->x, b->y, 12, b->big ? 100 : 60, 240 - b->t * 10); }
 }

@@ -7,6 +7,7 @@
 enum { STAGES = 8, SHOTS = 28, SHELLS = 22, FOES = 16, ITEMS = 5, SWEEPS = 4, DROPS = 8, BLASTS = 6, TRAPS = 72, HEARTS = 3, LIVES = 3 };
 enum { LEFT = 40, RIGHT = 120, MIDDLE = 80, LINE = 94 };            // LINE: how far south of the boss the keeper stands
 enum { TALL = 22, FLAT = 8 };                                       // units: standing, lying down
+#define TURNED SU_DEG(160)                                            // machines and bosses turn off the camera, so two sides show
 typedef enum { RIVETS, RAPID, SPREAD, PIERCE, BLAST, SEEKER } arm;   // what the gun shoots. The toolbox with paint n holds n + 1
 typedef enum { NOBODY, CRAB, GUNNER, DRONE, ROLLER, TURRET, BEAMER, GATE, MINE, CART, ITEM } kind;
 enum { SHIELD_BOX = 5, BOOTS, CAN };                                 // ITEM: 0..4 are weapons

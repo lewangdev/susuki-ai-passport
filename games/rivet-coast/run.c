@@ -171,6 +171,7 @@ static void keeper_draw(void) {
     su_pose p = { me.x, me.y, me.z - low(me.x, me.y), (su_ang)(me.vx / 12), 0, 0 };      // the gun goes round with the way it runs
     if (p.alt < 0) p.alt = 0;
     p.heading = (su_ang)su_clamp(me.vx / 13, -7300, 7300); p.roll = su_clamp(me.vx / 60, -1600, 1600);
+    if (!me.stopped && !me.air && !me.prone) { const int swing = su_sin14((su_ang)(me.run * 2048)); p.heading = (su_ang)(p.heading + swing / 12); p.pitch = 500; }   // shoulders turn with the steps, so both sides show
     int obj = OBJ_RUN, frame = me.run / 4;
     if (me.dying) { obj = OBJ_DIE; frame = su_clamp(me.dead / 9, 0, su_def_of(OBJ_DIE)->frames - 1); p.heading = 0; p.roll = 0; }
     else if (me.stun) { obj = OBJ_HURT; frame = 0; }
@@ -189,17 +190,17 @@ static void traps_draw(void) {
         if (t->what == MARK_TRAM) {
             if (t->t > 0 && t->t < TRAM_WARN && t->t % 16 < 9) { su_glow(su_fx(34), y, 10, 26, 220); su_glow(su_fx(126), y, 10, 26, 220); }
             const int at = (t->t - TRAM_WARN) * 3 - 60;
-            if (t->t > TRAM_WARN && at < 230) { su_draw(OBJ_TRAM, 0, su_fx(at), y, 0, SU_DEG(180), 0, SU_STIFF); su_glow(su_fx(at + 30), y, 8, 46, 200); }
+            if (t->t > TRAM_WARN && at < 230) { su_draw(OBJ_TRAM, 0, su_fx(at), y, 0, TURNED, 0, SU_STIFF); su_glow(su_fx(at + 30), y, 8, 46, 200); }
         } else if (t->what == MARK_JET) {
-            su_draw(OBJ_JET, phase != QUIET, x, y, 0, SU_DEG(180), 0, SU_NO_SHADOW);
+            su_draw(OBJ_JET, phase != QUIET, x, y, 0, TURNED, 0, SU_NO_SHADOW);
             if (phase == READY && n % 8 < 4) su_glow(x, y, 4, 26, 190);
             if (phase == BLOWS) {
                 const int obj = stage == LEVEL_SNOW ? OBJ_SPARK : stage == LEVEL_TUNNEL ? OBJ_STEAM : OBJ_FLAME;
-                su_draw(obj, 0, x, y, 0, SU_DEG(180), n / 4, SU_NO_SHADOW); if (obj != OBJ_STEAM) su_glow(x, y, 16, 52, 220);
+                su_draw(obj, 0, x, y, 0, TURNED, n / 4, SU_NO_SHADOW); if (obj != OBJ_STEAM) su_glow(x, y, 16, 52, 220);
             }
         } else {
             const int up = phase == QUIET ? (n < 30 ? n * 60 / 30 : 60) : phase == READY ? 60 + (n % 6 < 3) : n < 130 ? (130 - n) * 15 : 0;
-            su_draw(OBJ_STAMP, 0, x, y, su_fx(up), SU_DEG(180), 0, SU_STIFF);
+            su_draw(OBJ_STAMP, 0, x, y, su_fx(up), TURNED, 0, SU_STIFF);
             if (phase == READY) su_glow(x, y, 2, 30, n % 10 < 5 ? 210 : 90);
         }
     }
